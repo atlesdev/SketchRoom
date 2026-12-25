@@ -2,7 +2,11 @@ export type Point=[number,number,number?]
 // Anchor position, incoming control and outgoing control, in pairs.
 export type Anchor=[number,number,number,number,number,number]
 export type Box={x:number,y:number,w:number,h:number}
-export type Fill={mode:"solid"|"linear"|"radial",a:string,b:string,angle:number}
+export type ColorStop={at:number,color:string}
+export type Axis=[[number,number],[number,number]]
+// a, b and angle keep existing boards and two-color clients compatible.
+export type Fill={mode:"solid"|"linear"|"radial",a:string,b:string,angle:number,axis?:Axis,stops?:ColorStop[]}
+export const maxStops=64
 export type Mask={w:number,h:number,runs:number[]}
 export type Item=Box & {id:string,kind:"ink"|"rect"|"ellipse"|"triangle"|"line"|"path"|"arrow"|"text"|"sticky"|"image"|"html"|"wire"|"link"|"label"|"background"|"region",locked?:boolean,lockGroup?:string,highlight?:boolean,textColor?:string,fill?:Fill,mask?:Mask,opacity?:number,color?:string,thick?:number,points?:Point[],anchors?:Anchor[],closed?:boolean,text?:string,asset?:string,html?:string,title?:string,fromAI?:boolean}
 export type Scope=Box & {mode:string,ids:string[],asset?:string}
@@ -21,6 +25,14 @@ export const overlap=(a:Box,b:Box,gap=0)=>a.x<=b.x+b.w+gap&&a.y<=b.y+b.h+gap&&a.
 export const isId=(x:unknown):x is string=>typeof x==='string'&&/^[\w-]{1,96}$/.test(x)
 export const validBox=(o:Box)=>o&&[o.x,o.y,o.w,o.h].every(x=>Number.isFinite(x)&&Math.abs(x)<10000000)&&o.w>0&&o.h>0
 const isColor=(s:string)=>typeof s==="string"&&/^#[\da-f]{6}([\da-f]{2})?$/i.test(s)
+function validFill(f:Fill){
+  return !!f&&["solid","linear","radial"].includes(f.mode)&&isColor(f.a)&&isColor(f.b)&&Number.isFinite(f.angle)
+    && (f.axis===undefined||Array.isArray(f.axis)&&f.axis.length===2&&f.axis.every(p=>
+      Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&Math.abs(n)<1e7))
+      &&(f.axis[0][0]!==f.axis[1][0]||f.axis[0][1]!==f.axis[1][1]))
+    && (f.stops===undefined||Array.isArray(f.stops)&&f.stops.length>=2&&f.stops.length<=maxStops
+      &&f.stops.every(s=>!!s&&isColor(s.color)&&Number.isFinite(s.at)&&s.at>=0&&s.at<=1))
+}
 function validMask({w,h,runs}:Mask){
   return [w,h].every(n=>Number.isInteger(n)&&n>0&&n<=1600)&&Array.isArray(runs)&&runs.length>0&&runs.length%3===0&&runs.length<=33000&&runs.every((n,j)=>Number.isInteger(n)&&n>=0&&(j%3===0?n<h:j%3===1?n<w:n<=w&&n>runs[j-1]))
 }
@@ -36,7 +48,7 @@ export function validItem(i:Item) {
     && (i.highlight===undefined||i.kind==="ink"&&typeof i.highlight==="boolean")
     && (i.textColor===undefined||isColor(i.textColor))
     && (i.opacity===undefined||Number.isFinite(i.opacity)&&i.opacity>=0&&i.opacity<=1)
-    && (i.fill===undefined||!!i.fill&&["solid","linear","radial"].includes(i.fill.mode)&&isColor(i.fill.a)&&isColor(i.fill.b)&&Number.isFinite(i.fill.angle))
+    && (i.fill===undefined||validFill(i.fill))
     && (i.kind!=="region"||!!i.mask&&validMask(i.mask)&&!!i.fill)
     && (i.kind==="background"?i.id==="background"&&!!i.fill:i.id!=="background")
     &&(!i.thick||Number.isFinite(i.thick)&&i.thick>0&&i.thick<=100)

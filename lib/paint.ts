@@ -1,3 +1,5 @@
+import {paintFill} from "./gradient"
+export {paintFill,swatch} from "./gradient"
 import {outline,hitsOutline} from "./vector"
 import {captureFrame} from "./frame-snapshot"
 import {bounds,clamp,type Item,type Point,type Box,type Fill} from "./board"
@@ -120,17 +122,6 @@ function playerStill(c:C) {
   c.font='11px Arial';c.fillText('1:24',23,412);c.fillText('3:42',239,412)
   round(c,116,428,54,54,28,"white");c.fillStyle="#141414";c.fill(new Path2D("M137 445L154 455 137 465Z"))
   c.fillStyle="white";c.font='bold 16px Arial';c.fillText('I◀',65,460);c.fillText('▶I',201,460);c.font='13px Arial';c.fillText('Queue',124,513)
-}
-export function swatch(f:Fill){
-  if(f.mode==="solid")return f.a
-  return (f.mode==="linear"?"linear-gradient("+(90+f.angle)+"deg,":"radial-gradient(circle,")+f.a+","+f.b+")"
-}
-export function paintFill(c:C,f:Fill,w:number,h:number){
-  if(f.mode==="solid")return f.a
-  const a=f.angle*Math.PI/180,x=Math.cos(a),y=Math.sin(a),d=(Math.abs(w*x)+Math.abs(h*y))/2
-  const g=f.mode==="linear"?c.createLinearGradient(w/2-d*x,h/2-d*y,w/2+d*x,h/2+d*y):c.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.hypot(w,h)/2)
-  g.addColorStop(0,f.a);g.addColorStop(1,f.b)
-  return g
 }
 export function noteInk(f:Fill|undefined,dark:boolean){
   if(!f)return "#3a3117"

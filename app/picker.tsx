@@ -1,8 +1,10 @@
 "use client"
 import {useRef,useState,type PointerEvent as ReactPointerEvent,type KeyboardEvent as ReactKeyboardEvent} from "react"
-import {X,Plus,Pipette,ArrowLeftRight,Trash2,Check} from "lucide-react"
+import {usePickerPosition} from "./picker-position"
+import {X,Plus,GripVertical,Pipette,PanelTopClose,PanelTopOpen,Trash2,Check} from "lucide-react"
 import {recalled,remember} from "@/lib/room"
-import {swatch} from "@/lib/paint"
+import {axisOf,stopsOf,withStops} from "@/lib/gradient"
+import {GradientAxis,GradientStops,type FillBox} from "./gradient"
 import type {Fill} from "@/lib/board"
 import {IconBtn} from "./shared"
 export type ColorFormat = "hex" | "rgb" | "hsl" | "oklch";
@@ -212,26 +214,56 @@ function ColorPicker({value,onValueChange,background}:{value:string,onValueChang
    </div>
   </>
 }
-export function PaintPanel({right,fill:f,change,close,title,dark,pen,gaps,setGaps,clear,begin,canvasAction,canvasLabel}:{right?:boolean,canvasAction?:()=>void,canvasLabel:string,fill:Fill,change:(f:Fill)=>void,close:()=>void,title:string,dark:boolean,pen:boolean,gaps:boolean,setGaps:(g:boolean)=>void,clear?:()=>void,begin:()=>void}){
- const [stop,setStop]=useState<"a"|"b">("a")
- return <div className={right?"paint-wrap on-right":"paint-wrap"} data-menu="" data-paint="" onPointerDownCapture={begin} onKeyDownCapture={begin}>
+// Choose once on opening, so dragging a handle never makes the picker jump.
+function preferRight(fill:Fill,box:FillBox|undefined,viewport:{w:number,h:number}|undefined){
+  if(!box||!viewport||!box.width||!box.height)return false
+  const {left,top,width,height}=box
+  const points=axisOf(fill,width,height).map(([x,y])=>[left+x*width,top+y*height])
+  const covered=(edge:number)=>points.filter(([x,y])=>x>=edge-28&&x<=edge+328&&Math.abs(y-viewport.h/2)<Math.min(viewport.h/2-42,314)).length
+  const l=covered(86),r=covered(viewport.w-318)
+  return l===r?left+width/2<viewport.w/2:r<l
+}
+export function PaintPanel({box,viewport,canvas=false,right,fill:f,change,close,title,dark,pen,gaps,setGaps,clear,begin,canvasAction,canvasLabel}:{box?:FillBox,viewport?:{w:number,h:number},canvas?:boolean,right?:boolean,canvasAction?:()=>void,canvasLabel:string,fill:Fill,change:(f:Fill)=>void,close:()=>void,title:string,dark:boolean,pen:boolean,gaps:boolean,setGaps:(g:boolean)=>void,clear?:()=>void,begin:()=>void}){
+ const {wrap,handle,nudge}=usePickerPosition()
+ const [dockRight]=useState(()=>preferRight(f,box,viewport))
+ const stops=stopsOf(f)
+ const first=stops.reduce((a,b)=>b.at<a.at?b:a)
+ const [index,select]=useState(()=>stops.indexOf(first))
+ const [folded,fold]=useState(false)
+ const gradient=f.mode!=="solid"
+ const active=stops[index]?index:0
+ const axis=box&&box.width>0&&box.height>0&&f.mode==="linear"?box:undefined
+ const props={fill:f,change,active,select}
+ function recolor(color:string){
+   if(!gradient){
+     if(pen||!f.stops){change({...f,a:color});return}
+     change(withStops(f,stops.map(s=>s===first?{...s,color}:s)))
+     return
+   }
+   change(withStops(f,stops.map((s,i)=>i===active?{...s,color}:s)))
+ }
+ return <>
+ {axis&&<GradientAxis {...props} box={axis} begin={begin}/>}
+ <div ref={wrap} className={"paint-wrap"+((right??dockRight)?" on-right":"")+(axis&&folded?" folded":"")} data-menu="" data-paint="" onPointerDownCapture={begin} onKeyDownCapture={begin}>
   <div className="paintpanel popover" role="dialog" aria-label={title}>
-   <header><strong>{title}</strong><span className="spacer"/>{clear&&<IconBtn label="Remove fill" onClick={clear}><Trash2/></IconBtn>}<IconBtn label="Done" onClick={close}><X/></IconBtn></header>
+   <header {...handle}>
+    <button type="button" className="picker-grip" title="Drag to move · Arrow keys to adjust" aria-label="Move color picker" onKeyDown={nudge}>
+      <GripVertical aria-hidden="true"/><strong>{title}</strong>
+    </button>
+    {axis&&<IconBtn label={folded?"Show colors":"Hide colors"} onClick={()=>fold(!folded)}>{folded?<PanelTopOpen/>:<PanelTopClose/>}</IconBtn>}
+    {clear&&<IconBtn label="Remove fill" onClick={clear}><Trash2/></IconBtn>}<IconBtn label="Done" onClick={close}><X/></IconBtn></header>
    {!pen&&<>
-    <div className="modes">{(["solid","linear","radial"] as const).map(m=><button key={m} aria-pressed={m===f.mode} onClick={()=>{setStop("a");change({...f,mode:m})}}>{m}</button>)}</div>
-    {f.mode!=="solid"&&<>
-     <div className="stops">
-      <button aria-label="First gradient color" aria-pressed={stop==="a"} style={{background:f.a}} onClick={()=>setStop("a")}/>
-      <div style={{background:swatch(f)}}/>
-      <button aria-label="Second gradient color" aria-pressed={stop==="b"} style={{background:f.b}} onClick={()=>setStop("b")}/>
-      <IconBtn label="Swap colors" onClick={()=>change({...f,a:f.b,b:f.a})}><ArrowLeftRight/></IconBtn>
-     </div>
-     {f.mode==="linear"&&<label className="degrees">Angle<input type="range" min={0} max={360} value={f.angle} onChange={e=>change({...f,angle:+e.target.value})}/><span>{f.angle}°</span></label>}
-    </>}
+    <div className="modes">{(["solid","linear","radial"] as const).map(m=><button key={m} aria-pressed={m===f.mode} onClick={()=>{
+      select(stops.indexOf(first))
+      change({...f,mode:m,...(canvas&&m==="linear"&&!f.axis&&f.mode!=="linear"?{axis:[[.5,.14],[.5,.86]],angle:90}:{})})
+    }}>{m}</button>)}</div>
+    {gradient&&<GradientStops {...props} canvas={canvas}/>}
+    {f.mode==="linear"&&!box&&<div className="gradient-hint">Fill a shape or the canvas to drag the endpoints.</div>}
    </>}
-   <ColorPicker key={stop} value={f[stop]} background={dark?"#161719":"#fbfbfc"} onValueChange={v=>change({...f,[stop]:v})}/>
+   <ColorPicker key={gradient?active:"solid"} value={gradient?stops[active].color:f.a} background={dark?"#161719":"#fbfbfc"} onValueChange={recolor}/>
    {!pen&&canvasAction&&<label className="switchrow">Close small gaps<input type="checkbox" checked={gaps} onChange={e=>setGaps(e.target.checked)}/></label>}
    {!pen&&canvasAction&&<button className="paper-action" onClick={canvasAction}>{canvasLabel}</button>}
   </div>
  </div>
+ </>
 }
