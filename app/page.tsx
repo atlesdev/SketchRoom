@@ -66,7 +66,7 @@ export default function Page(){
  function textPicker(i:Item){setTarget(i.id);setMenu(menu==="letters"?"":"letters")}
  function closePicker(){setMenu("");if(draft)inputRef.current?.focus({preventScroll:true})}
  function expand(i:Item){setObject(i);setModal("expand");setMenu("")}
- const [brush,setBrush]=useState<Fill>({mode:"solid",a:"#7798FF",b:"#B782FF",angle:35})
+ const [brush,setBrush]=useState<Fill>({mode:"solid",a:"#7798FF",b:"#B782FF",angle:90})
  const [target,setTarget]=useState(""),[gaps,setGaps]=useState(true)
  const changing=useRef(false)
  function begin(){changing.current=false}
@@ -79,7 +79,7 @@ export default function Page(){
  function editFill(i:Item){
    if(i.locked)return
    setTarget(i.id);setMenu("fill")
-   if(i.fill)setBrush(i.fill)
+   setBrush(i.fill??{...brush,mode:"solid"})
  }
  const stage=useStage(current,items,room.apply,working,dark,edit,()=>setMenu(""),bucketAt,editFill,draft?.id)
  const bg=items.find(i=>i.kind==="background")
@@ -89,12 +89,12 @@ export default function Page(){
    if(direct?.locked){notify("Unlock this item to change its fill.");return}
    if(direct&&direct.kind!=="image"){
      if(direct.fill)editFill(direct)
-     else {begin();patch(direct.id,{fill:brush})}
+     else {begin();patch(direct.id,{fill:brush});if(brush.mode!=="solid")editFill({...direct,fill:brush})}
      return
    }
    try{
      const region=enclosed(items,p,stage.view.z,brush,gaps,direct)
-     if(region){room.apply([...items,region]);return}
+     if(region){room.apply([...items,region]);if(brush.mode!=="solid")editFill(region);return}
      if(direct)return
      if(items.some(i=>i.kind==="html"&&hit(i,p,0))){notify("Use Edit HTML to change the prototype background.");return}
      fillCanvas()
@@ -104,7 +104,10 @@ export default function Page(){
      setMenu("")
      if(bg?.locked){notify("Unlock the canvas fill in the board menu.");return}
      if(bg){editFill(bg);return}
-     room.apply([...items,{kind:"background",id:"background",fill:brush,x:0,y:0,w:1,h:1}])
+     const fill:Fill=brush.mode==="linear"&&!brush.axis?{...brush,axis:[[.5,.14],[.5,.86]]}:brush
+     const paper:Item={kind:"background",id:"background",fill,x:0,y:0,w:1,h:1}
+     room.apply([...items,paper])
+     if(fill.mode!=="solid"){editFill(paper);return}
      notify("Canvas filled. Tap again to edit or use Undo.")
  }
  function clearFill(){
@@ -274,6 +277,9 @@ export default function Page(){
  const letterBox=lettering&&mapBox(lettering,view)
  const compact=size.h<=610||window.matchMedia("(max-width:599px)").matches
  const pickerRight=letterBox&&(compact?letterBox.top+letterBox.height/2<size.h/2:letterBox.left<390&&letterBox.left+letterBox.width/2<size.w/2)
+ const canvasFill=targetItem?.kind==="background"
+ const fillBox=targetItem&&!targetItem.locked?(canvasFill?{left:0,top:0,width:size.w,height:size.h}:mapBox(targetItem,view)):undefined
+ const editingAxis=menu==="fill"&&targetItem?.fill?.mode==="linear"
  const highlighting=tool==="highlight"
  const tint=dark&&stage.color===shade?"#f2f2f4":stage.color
  const spacing=view.z*22*Math.pow(2,Math.floor(Math.log2(1/view.z)+.5))
@@ -285,7 +291,7 @@ export default function Page(){
  return <main className={"app "+(dark?"dark ":"")+(chat?"chat-open":"")}>
    <input type="file" hidden ref={file} accept="image/jpeg,image/png,image/webp,image/gif,.html,.htm" onChange={e=>{const f=e.target.files?.[0];if(f)handleFile(f);e.target.value=""}}/>
    <section className="workspace" aria-label="Sketchroom whiteboard">
-    <div className="paperbase" style={{background:bg?.fill?swatch(bg.fill):undefined}}/>
+    <div className="paperbase" style={{background:bg?.fill?swatch(bg.fill,size.w,size.h):undefined}}/>
     <div className={"surface tool-"+(stage.space?"hand":tool)} ref={root} tabIndex={-1}
       style={{backgroundImage:grid?"radial-gradient(circle, var(--dot) 1px, transparent 1.1px)":"none",backgroundSize:spacing+"px "+spacing+"px",backgroundPosition:view.x+"px "+view.y+"px"}}
       onPointerDown={e=>stage.pointerDown(e)} onPointerMove={stage.pointerMove} onPointerUp={stage.pointerUp} onPointerCancel={stage.pointerCancel} onPointerLeave={()=>{if(tool==="path"&&!working.current)path.paint()}}
@@ -314,13 +320,13 @@ export default function Page(){
           onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={()=>lock(group,false)}><LockKeyhole size={14}/></button>
       })}
       {!draft&&!stage.objects.length&&tool==="select"&&<div className="empty"><div>Start with a sketch</div><p>Pick up your Pencil or choose a tool.</p></div>}
-      {selectedBounds&&tool==="select"&&!stage.marquee&&<div className="selected" style={selectedBounds}>
+      {!editingAxis&&selectedBounds&&tool==="select"&&!stage.marquee&&<div className="selected" style={selectedBounds}>
          {(one?.kind==="image"?["nw","ne","sw","se"]:["se"]).map(c=><div key={c} className={"resize "+c} role="button" aria-label={c==="se"?"Resize selection":"Resize "+c} onPointerDown={e=>stage.pointerDown(e,"resize",undefined,c)}/>)}
       </div>}
       {stage.marquee&&<div className="marquee" style={mapBox(stage.marquee,view)}/>}
     </div>
     {draft&&<InlineEditor item={draft} field={inputRef} size={size} view={view} dark={dark} update={setDraft} color={()=>textPicker(draft)} finish={()=>finishText()}/>}
-    {selectedBounds&&tool==="select"&&!stage.marquee&&!working.current&&<div className="floating selectionbar" style={{left:clamp(selectedBounds.left+selectedBounds.width/2,140,Math.max(140,size.w-140)),top:clamp(selectedBounds.top-(one?.kind==="image"?94:54),74,Math.max(74,size.h-(one?.kind==="image"?170:111)))}}>
+    {!editingAxis&&selectedBounds&&tool==="select"&&!stage.marquee&&!working.current&&<div className="floating selectionbar" style={{left:clamp(selectedBounds.left+selectedBounds.width/2,140,Math.max(140,size.w-140)),top:clamp(selectedBounds.top-(one?.kind==="image"?94:54),74,Math.max(74,size.h-(one?.kind==="image"?170:111)))}}>
        <button className="asksel" onClick={()=>openChat(true)}><MessageCircle size={16}/>Ask</button>
        {one?.kind==="image"&&<label className="image-opacity" onPointerDownCapture={begin} onKeyDownCapture={begin}>Opacity<input aria-label="Image opacity" type="range" min="0" max="100" value={Math.round(100*(one.opacity??1))} onChange={e=>patch(one.id,{opacity:Number(e.target.value)/100})}/><span>{Math.round(100*(one.opacity??1))}%</span></label>}
        {one?.kind==="path"&&<IconBtn label="Edit path" onClick={()=>stage.editPath(one)}><PenTool/></IconBtn>}
@@ -386,7 +392,8 @@ export default function Page(){
     </div>
     {menu==="letters"&&lettering&&<PaintPanel right={pickerRight} key={lettering.id} title="Text color" fill={{...brush,mode:"solid",a:letterColor(lettering,dark)}} pen dark={dark} gaps={gaps} setGaps={setGaps} begin={begin} canvasLabel="" close={closePicker}
       change={f=>draft?setDraft({...draft,textColor:f.a}):patch(lettering.id,{textColor:f.a})}/>}
-    {(menu==="fill"||menu==="customPen")&&<PaintPanel key={menu+target} canvasAction={targetItem?undefined:fillCanvas} canvasLabel={bg?"Edit canvas fill":"Fill canvas"} pen={menu==="customPen"} dark={dark} gaps={gaps} setGaps={setGaps} begin={begin}
+    {(menu==="fill"||menu==="customPen")&&<PaintPanel key={menu+target}
+      box={menu==="fill"?fillBox:undefined} canvas={canvasFill} viewport={size} canvasAction={targetItem?undefined:fillCanvas} canvasLabel={bg?"Edit canvas fill":"Fill canvas"} pen={menu==="customPen"} dark={dark} gaps={gaps} setGaps={setGaps} begin={begin}
       title={menu==="customPen"?(highlighting?"Highlighter color":"Pen color"):targetItem?.kind==="background"?"Canvas fill":targetItem?"Edit fill":"Fill color"}
       fill={menu==="customPen"?{...brush,mode:"solid",a:stage.color}:targetItem?.fill||brush}
       clear={menu==="fill"&&targetItem?.fill?clearFill:undefined} close={()=>setMenu("")}
