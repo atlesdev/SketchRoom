@@ -19,12 +19,16 @@ jobs:
       TAG: v0.1.0-beta.1
       FILE: SketchRoom-Sites-v0.1.0-beta.1.zip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - name: Package and check the portable Sites source
         run: |
           set -euo pipefail
+          export LC_ALL=C
+          actual=$(git ls-files -z -- . ':(exclude).github' | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          test "$actual" = "011fed14fb557b8b2cc509a357f6e22ad14b5425f154dc8cdf8f183cd67e30b3"
           git archive --format=zip --prefix=SketchRoom/ -o "$FILE" HEAD -- . ':(exclude).github'
           unzip -tq "$FILE"
           unzip -q "$FILE" -d "$RUNNER_TEMP/beta"
@@ -39,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --prerelease \
+            gh release create "$TAG" "$FILE" --target main --prerelease \
               --title "SketchRoom v0.1 — Public beta" \
               --notes "Download **$FILE** below. Attach it to a ChatGPT conversation with Sites and follow the [installation prompt](https://github.com/atlesdev/SketchRoom/tree/$TAG#install-in-chatgpt). This beta includes the drawing tools, interactive HTML previews, iPad QR links and four personal plugin tools. Sites and plugin permissions are required. Each new installation starts with fresh storage."
           fi
