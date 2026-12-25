@@ -4,13 +4,13 @@
 <h1 align="center">SketchRoom</h1>
 <p align="center"><strong>Draw a rough interface. Try a working prototype on the same board.</strong></p>
 <p align="center">
-  <a href="https://github.com/atlesdev/SketchRoom/releases/tag/v0.1.0-beta.1"><img alt="v0.1 public beta" src="https://img.shields.io/badge/v0.1-public%20beta-3466fa?style=flat"></a>
+  <a href="https://github.com/atlesdev/SketchRoom/releases/tag/v0.1.0-beta.2"><img alt="v0.1 beta 2" src="https://img.shields.io/badge/v0.1-beta%202-3466fa?style=flat"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-16865c?style=flat"></a>
   <a href="#install-in-chatgpt"><img alt="Runs on ChatGPT Sites" src="https://img.shields.io/badge/ChatGPT-Sites-20242b?style=flat"></a>
   <a href="app/mcp/route.ts"><img alt="MCP tools" src="https://img.shields.io/badge/MCP-4%20tools-7551bd?style=flat"></a>
 </p>
 <p align="center">
-  <strong><a href="https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.1/SketchRoom-Sites-v0.1.0-beta.1.zip">Download the Sites ZIP</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.2/SketchRoom-Sites-v0.1.0-beta.2.zip">Download the Sites ZIP</a></strong> &nbsp; · &nbsp;
   <a href="#install-in-chatgpt">Install</a> &nbsp; · &nbsp;
   <a href="#try-it">First sketch</a> &nbsp; · &nbsp;
   <a href="#local-development">Develop locally</a> &nbsp; · &nbsp;
@@ -28,7 +28,7 @@ SketchRoom is an open-source whiteboard for designing with ChatGPT. Draw with a 
 
 You'll need [ChatGPT Sites](https://help.openai.com/en/articles/20001339-creating-and-using-chatgpt-sites) and permission to create and use [Site-hosted plugins](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites). Building a Site uses your ChatGPT or Codex allowance. No terminal or separate API key is required.
 
-1. **[Download SketchRoom for Sites](https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.1/SketchRoom-Sites-v0.1.0-beta.1.zip)** and keep it zipped.
+1. **[Download SketchRoom for Sites](https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.2/SketchRoom-Sites-v0.1.0-beta.2.zip)** and keep it zipped.
 2. Start a chat on web or desktop. Select **Sites**, attach the ZIP and paste this prompt.
 
    ```text
