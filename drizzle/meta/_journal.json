@@ -8,6 +8,13 @@
       "when": 1798028493894,
       "tag": "0000_yellow_the_liberteens",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798214739725,
+      "tag": "0001_mighty_joystick",
+      "breakpoints": true
     }
   ]
 }

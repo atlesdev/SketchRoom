@@ -11,7 +11,8 @@ export type Mask={w:number,h:number,runs:number[]}
 export type Item=Box & {id:string,kind:"ink"|"rect"|"ellipse"|"triangle"|"line"|"path"|"arrow"|"text"|"sticky"|"image"|"html"|"wire"|"link"|"label"|"background"|"region",locked?:boolean,lockGroup?:string,highlight?:boolean,textColor?:string,fill?:Fill,mask?:Mask,opacity?:number,color?:string,thick?:number,points?:Point[],anchors?:Anchor[],closed?:boolean,text?:string,asset?:string,html?:string,title?:string,fromAI?:boolean}
 export type Scope=Box & {mode:string,ids:string[],asset?:string}
 export type Chat={id:string,role:'user'|'assistant',message:string,context?:Scope,target?:string,answered?:number,created:number,replyTo?:string}
-export type Board={id:string,name:string,revision:number,updated:number}
+export type BoardChange={action:"rename",name:string}|{action:"icon",icon:string|null}|{action:"delete"}
+export type Board={id:string,name:string,icon?:string|null,revision:number,updated:number}
 export type State={boards:Board[],board:Board,items:Item[],messages:Chat[]}
 export const uid=()=>crypto.randomUUID()
 export const clamp=(x:number,a:number,b:number)=>Math.min(b,Math.max(a,x))

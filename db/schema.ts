@@ -1,7 +1,7 @@
 import { sqliteTable, text, integer, primaryKey, index } from "drizzle-orm/sqlite-core";
 
 export const boards = sqliteTable("boards", {
-  owner: text().notNull(), id: text().notNull(), name: text().notNull(),
+  owner: text().notNull(), id: text().notNull(), name: text().notNull(), icon: text(),
   revision: integer().notNull().default(1), updated: integer().notNull(),
   preview: text(), previewRevision: integer(), archived: integer().notNull().default(0),
 }, b => [primaryKey({columns:[b.owner,b.id]})]);

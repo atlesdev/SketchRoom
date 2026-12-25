@@ -1,4 +1,4 @@
-import {browserOwner,db,sql,list,meta,getView,fail,check,increment,createBoard,addItem,json,bucket,fileKey} from "@/lib/store"
+import {discardUnused,browserOwner,db,sql,list,meta,getView,fail,check,increment,createBoard,addItem,json,bucket,fileKey} from "@/lib/store"
 import {isId,validItem,validBox, type Item} from "@/lib/board"
 export const dynamic="force-dynamic"
 export async function POST(r:Request) {
@@ -23,6 +23,7 @@ export async function POST(r:Request) {
       return json(await getView(owner,id))
     }
     const b=await meta(owner,id)
+    const current=isId(a.current)?a.current:id
     switch(a.action) {
       case "sync":{
         if(a.revision===b.revision)return json({same:true})
@@ -32,6 +33,34 @@ export async function POST(r:Request) {
         check(typeof a.name==="string"&&a.name.trim().length&&a.name.length<=80)
         await db().batch([sql("UPDATE boards SET name=? WHERE owner=? AND id=?",a.name.trim(),owner,id),increment(owner,id)])
         break
+      }
+      case "icon":{
+        const icon=a.icon
+        if(typeof icon==="string"&&icon.startsWith("asset:")){
+          const key=icon.slice(6)
+          check(isId(key)&&await bucket().head(fileKey(owner,key)),"Image unavailable.")
+        }else{
+          check(icon===null||typeof icon==="string"&&icon.length<=40&&
+            new RegExp("^\\p{RGI_Emoji}$","v").test(icon),"Choose a single emoji.")
+        }
+        await db().batch([sql("UPDATE boards SET icon=? WHERE owner=? AND id=?",icon,owner,id),increment(owner,id)])
+        if(b.icon?.startsWith("asset:")&&b.icon!==icon)await discardUnused(owner,[b.icon.slice(6)])
+        break
+      }
+      case "delete":{
+        // Keep a blank board when removing the last one, including the sample.
+        const [files]=await db().batch<{asset:string|null}>([
+          sql(`SELECT json_extract(body,'$.asset') AS asset FROM items WHERE owner=? AND board=?
+            UNION SELECT json_extract(context,'$.asset') FROM messages WHERE owner=? AND board=?`,owner,id,owner,id),
+          sql("DELETE FROM messages WHERE owner=? AND board=?",owner,id),
+          sql("DELETE FROM items WHERE owner=? AND board=?",owner,id),
+          sql("DELETE FROM boards WHERE owner=? AND id=?",owner,id),
+          sql("INSERT INTO boards(owner,id,name,updated) SELECT ?,?,'Untitled',? WHERE NOT EXISTS (SELECT 1 FROM boards WHERE owner=? AND archived=0)",owner,crypto.randomUUID(),Date.now(),owner)
+        ])
+        await discardUnused(owner,[b.preview,b.icon?.startsWith("asset:")?b.icon.slice(6):null,...files.results.map(row=>row.asset)])
+        const boards=await list(owner)
+        const next=boards.find(board=>board.id===current)??boards[0]
+        return json(await getView(owner,next.id))
       }
       case "edit":{
         const up:Item[]=a.up,del:string[]=a.del
@@ -64,6 +93,6 @@ export async function POST(r:Request) {
       }
       default:check(false)
     }
-    return json(await getView(owner,id))
+    return json(await getView(owner,a.action==="rename"||a.action==="icon"?current:id))
   }catch(e){return fail(e)}
 }
