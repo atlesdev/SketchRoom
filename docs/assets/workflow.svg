@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="210" viewBox="0 0 960 210" role="img" aria-labelledby="title desc">
+<title id="title">From sketch to prototype</title>
+<desc id="desc">Draw a player, send a board snapshot and ask ChatGPT to build the controls. Try the result beside your drawing.</desc>
+<defs>
+ <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="1" fill="#cad4eb"/></pattern>
+ <linearGradient id="art" x2="0.5" y2="1"><stop stop-color="#ffbe4c"/><stop offset=".7" stop-color="#ff6530"/><stop offset="1" stop-color="#b13b15"/></linearGradient>
+ <g id="arrow" fill="none" stroke="#3466fa" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5">
+  <path d="M0 15Q17 27 36 13C57 -6 28 -9 32 8S70 22 86 7M71 7L88 5L82 21"/>
+ </g>
+</defs>
+<rect width="960" height="210" rx="20" fill="#f4f7fe"/><rect width="960" height="210" rx="20" fill="url(#dots)"/>
+<use href="#arrow" x="273" y="72"/><use href="#arrow" x="600" y="72"/>
+<g fill="#fff" stroke="#182132" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M128 25Q161 23 190 25Q201 26 201 37L200 126Q199 137 189 137L128 138Q117 138 118 125L117 38Q117 25 128 25Z"/>
+ <path d="M130 40L188 39L187 88L130 89Z M130 76L148 58L169 77M161 69L174 55L187 70"/>
+ <circle cx="142" cy="50" r="4"/>
+ <path d="M131 99L188 99M131 117H139M180 117H188M154 109L167 117L154 125Z"/>
+</g>
+<g fill="#fff" stroke="#3466fa" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+ <path d="M442 44H514Q532 44 532 62V93Q532 109 515 109H473L446 129V109H442Q426 109 426 93V60Q426 44 442 44Z"/>
+ <path d="M447 67H497M447 83H480"/>
+ <path d="M529 21Q530 39 547 40Q530 41 529 58Q528 41 511 40Q528 39 529 21Z" fill="#3466fa"/>
+</g>
+<g transform="translate(759 23)">
+ <rect width="84" height="116" rx="13" fill="#1e2027"/>
+ <rect x="9" y="9" width="66" height="61" rx="6" fill="url(#art)"/>
+ <circle cx="42" cy="37" r="17" fill="#ffe593"/>
+ <path d="M9 60L28 49L39 55L62 39L75 46V65Q75 70 69 70H15Q9 70 9 65Z" fill="#522718"/>
+ <path d="M11 79H73" stroke="#71717a" stroke-width="3"/><path d="M11 79H37" stroke="white" stroke-width="3"/>
+ <circle cx="42" cy="98" r="11" fill="#fff"/><path d="M39 92L48 98L39 104Z" fill="#171717"/>
+ <path d="M23 94L16 98L23 102ZM61 94L68 98L61 102Z" fill="white"/>
+</g>
+<g font-family="Arial, sans-serif" fill="#19243d" text-anchor="middle" font-size="21" font-weight="600">
+ <text x="160" y="178">Sketch an idea</text><text x="480" y="178">Ask ChatGPT</text><text x="800" y="178">Try the prototype</text>
+</g>
+</svg>

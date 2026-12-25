@@ -1,0 +1,48 @@
+name: Publish SketchRoom v0.1 public beta
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/public-beta.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: sketchroom-v0.1.0-beta.1
+
+jobs:
+  release:
+    if: github.repository == 'atlesdev/SketchRoom' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TAG: v0.1.0-beta.1
+      FILE: SketchRoom-Sites-v0.1.0-beta.1.zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package and check the portable Sites source
+        run: |
+          set -euo pipefail
+          git archive --format=zip --prefix=SketchRoom/ -o "$FILE" HEAD -- . ':(exclude).github'
+          unzip -tq "$FILE"
+          unzip -q "$FILE" -d "$RUNNER_TEMP/beta"
+          cd "$RUNNER_TEMP/beta/SketchRoom"
+          for path in README.md CHATGPT.md LICENSE app/mcp/route.ts package-lock.json docs/assets/sketchroom-board.jpg docs/assets/sketchroom-light.jpg; do
+            test -s "$path"
+          done
+          jq -e 'has("project_id") == false and .d1 == "DB" and .r2 == "BUCKET" and (.capabilities | index("mcp") != null)' .openai/hosting.json
+      - name: Publish and verify the downloadable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --prerelease \
+              --title "SketchRoom v0.1 — Public beta" \
+              --notes "Download **$FILE** below. Attach it to a ChatGPT conversation with Sites and follow the [installation prompt](https://github.com/atlesdev/SketchRoom/tree/$TAG#install-in-chatgpt). This beta includes the drawing tools, interactive HTML previews, iPad QR links and four personal plugin tools. Sites and plugin permissions are required. Each new installation starts with fresh storage."
+          fi
+          gh release download "$TAG" --pattern "$FILE" --dir "$RUNNER_TEMP/check"
+          cmp "$FILE" "$RUNNER_TEMP/check/$FILE"
+          gh release view "$TAG" --json url,isPrerelease,assets

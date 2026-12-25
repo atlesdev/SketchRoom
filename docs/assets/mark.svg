@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88" width="88" height="88" role="img" aria-label="SketchRoom">
+<defs><linearGradient id="b" x1="0" y1="0" x2="0.7" y2="1"><stop stop-color="#598dff"/><stop offset="1" stop-color="#2049ec"/></linearGradient></defs>
+<rect x="2" y="2" width="84" height="84" rx="23" fill="url(#b)"/>
+<path transform="translate(9 10) scale(1.72)" d="M5 23C10 13 21 3 19 9S1 36 11 29 34 1 30 12 14 39 25 30Q33 22 36 26" stroke="white" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
