@@ -24,11 +24,11 @@ export function fail(e:unknown) {
 export const fileKey=(owner:string,id:string)=>"files/"+encodeURIComponent(owner)+"/"+id
 export type BoardRow=Board & {preview?:string,previewRevision?:number}
 export async function list(owner:string) {
-  return (await sql("SELECT id,name,revision,updated FROM boards WHERE owner=? AND archived=0 ORDER BY updated DESC",owner).all<Board>()).results
+  return (await sql("SELECT id,name,icon,revision,updated FROM boards WHERE owner=? AND archived=0 ORDER BY updated DESC",owner).all<Board>()).results
 }
 export async function meta(owner:string,id:string) {
   check(isId(id))
-  const b=await sql("SELECT id,name,revision,updated,preview,previewRevision FROM boards WHERE owner=? AND id=? AND archived=0",owner,id).first<BoardRow>()
+  const b=await sql("SELECT id,name,icon,revision,updated,preview,previewRevision FROM boards WHERE owner=? AND id=? AND archived=0",owner,id).first<BoardRow>()
   check(b,"Board unavailable.")
   return b
 }
@@ -66,4 +66,20 @@ export async function getView(owner:string,id:string) {
   const board=await meta(owner,id)
   const [boards,items,m]=await Promise.all([list(owner),readItems(owner,id),messages(owner,id)])
   return {boards,board,items,messages:m}
+}
+
+// A duplicated image can still be in another board. Only clean up unused files.
+export async function discardUnused(owner:string,ids:unknown[]){
+  const candidates=[...new Set(ids.filter(isId))]
+  if(!candidates.length)return
+  try{
+    const free=await sql(`SELECT value AS id FROM json_each(?)
+      EXCEPT SELECT preview FROM boards WHERE owner=?
+      EXCEPT SELECT substr(icon,7) FROM boards WHERE owner=? AND icon LIKE 'asset:%'
+      EXCEPT SELECT json_extract(body,'$.asset') FROM items WHERE owner=?
+      EXCEPT SELECT json_extract(context,'$.asset') FROM messages WHERE owner=?`,
+      JSON.stringify(candidates),owner,owner,owner,owner).all<{id:string}>()
+    const keys=free.results.map(row=>fileKey(owner,row.id))
+    for(let i=0;i<keys.length;i+=500)await bucket().delete(keys.slice(i,i+500))
+  }catch{console.warn("Could not clean up unused board files.")}
 }

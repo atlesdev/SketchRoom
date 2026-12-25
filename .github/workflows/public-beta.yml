@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
 
-concurrency: sketchroom-v0.1.0-beta.2
+concurrency: sketchroom-v0.1.0-beta.3
 
 jobs:
   release:
@@ -16,24 +16,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      TAG: v0.1.0-beta.2
-      FILE: SketchRoom-Sites-v0.1.0-beta.2.zip
+      TAG: v0.1.0-beta.3
+      FILE: SketchRoom-Sites-v0.1.0-beta.3.zip
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/heads/main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Package and check the portable Sites source
         run: |
           set -euo pipefail
           export LC_ALL=C
           actual=$(git ls-files -z -- . ':(exclude).github' | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
-          test "$actual" = "9cc64f32737885198f41f8aac79c1700d82360c3dc1e17e3aec7ac37e317b844"
+          test "$actual" = "d00e53417de6fd3013b24b214ec5640c969f88555a0110ff80186f79b4d72542"
           git archive --format=zip --prefix=SketchRoom/ -o "$FILE" HEAD -- . ':(exclude).github'
           unzip -tq "$FILE"
           unzip -q "$FILE" -d "$RUNNER_TEMP/beta"
           cd "$RUNNER_TEMP/beta/SketchRoom"
-          for path in README.md CHATGPT.md LICENSE app/mcp/route.ts app/gradient.tsx app/picker-position.ts lib/gradient.ts tests/gradient.test.mjs package-lock.json docs/assets/sketchroom-board.jpg docs/assets/sketchroom-light.jpg; do
+          for path in README.md CHATGPT.md LICENSE app/mcp/route.ts app/board-menu.tsx app/api/board/route.ts lib/board-menu.ts lib/emoji-data.json public/emoji-license.txt tests/board-menu.test.mjs drizzle/0000_yellow_the_liberteens.sql drizzle/0001_mighty_joystick.sql app/gradient.tsx app/picker-position.ts lib/gradient.ts tests/gradient.test.mjs package-lock.json docs/assets/sketchroom-board.jpg docs/assets/sketchroom-light.jpg; do
             test -s "$path"
           done
           jq -e 'has("project_id") == false and .d1 == "DB" and .r2 == "BUCKET" and (.capabilities | index("mcp") != null)' .openai/hosting.json
@@ -43,9 +43,9 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$FILE" --target main --prerelease \
-              --title "SketchRoom v0.1.0-beta.2 — Gradient editor and movable color picker" \
-              --notes "Download **$FILE** below. Attach it to a ChatGPT conversation with Sites and follow the [installation prompt](https://github.com/atlesdev/SketchRoom/tree/$TAG#install-in-chatgpt). Drag either endpoint of a linear gradient on the board. Tap the gradient strip to add colors, then drag them to adjust the blend. Move the picker by its title bar and reopen it within a minute to keep its position. Sites and plugin permissions are required. Each new installation starts with fresh storage."
+            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --prerelease \
+              --title "SketchRoom v0.1.0-beta.3 — Board menu and emoji picker" \
+              --notes "Download **$FILE** below. Attach it to a ChatGPT conversation with Sites and follow the [installation prompt](https://github.com/atlesdev/SketchRoom/tree/$TAG#install-in-chatgpt). Right-click the board title or an entry under Your boards, or press and hold on a phone or tablet. Rename the board, choose a searchable emoji or upload an image. Deletion asks for confirmation. Sites and plugin permissions are required. Each new installation starts with fresh storage."
           fi
           gh release download "$TAG" --pattern "$FILE" --dir "$RUNNER_TEMP/check"
           cmp "$FILE" "$RUNNER_TEMP/check/$FILE"

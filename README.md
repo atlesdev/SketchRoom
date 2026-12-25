@@ -4,13 +4,13 @@
 <h1 align="center">SketchRoom</h1>
 <p align="center"><strong>Draw a rough interface. Try a working prototype on the same board.</strong></p>
 <p align="center">
-  <a href="https://github.com/atlesdev/SketchRoom/releases/tag/v0.1.0-beta.2"><img alt="v0.1 beta 2" src="https://img.shields.io/badge/v0.1-beta%202-3466fa?style=flat"></a>
+  <a href="https://github.com/atlesdev/SketchRoom/releases/tag/v0.1.0-beta.3"><img alt="v0.1 beta 3" src="https://img.shields.io/badge/v0.1-beta%203-3466fa?style=flat"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-16865c?style=flat"></a>
   <a href="#install-in-chatgpt"><img alt="Runs on ChatGPT Sites" src="https://img.shields.io/badge/ChatGPT-Sites-20242b?style=flat"></a>
   <a href="app/mcp/route.ts"><img alt="MCP tools" src="https://img.shields.io/badge/MCP-4%20tools-7551bd?style=flat"></a>
 </p>
 <p align="center">
-  <strong><a href="https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.2/SketchRoom-Sites-v0.1.0-beta.2.zip">Download the Sites ZIP</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.3/SketchRoom-Sites-v0.1.0-beta.3.zip">Download the Sites ZIP</a></strong> &nbsp; · &nbsp;
   <a href="#install-in-chatgpt">Install</a> &nbsp; · &nbsp;
   <a href="#try-it">First sketch</a> &nbsp; · &nbsp;
   <a href="#local-development">Develop locally</a> &nbsp; · &nbsp;
@@ -28,7 +28,7 @@ SketchRoom is an open-source whiteboard for designing with ChatGPT. Draw with a 
 
 You'll need [ChatGPT Sites](https://help.openai.com/en/articles/20001339-creating-and-using-chatgpt-sites) and permission to create and use [Site-hosted plugins](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites). Building a Site uses your ChatGPT or Codex allowance. No terminal or separate API key is required.
 
-1. **[Download SketchRoom for Sites](https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.2/SketchRoom-Sites-v0.1.0-beta.2.zip)** and keep it zipped.
+1. **[Download SketchRoom for Sites](https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.3/SketchRoom-Sites-v0.1.0-beta.3.zip)** and keep it zipped.
 2. Start a chat on web or desktop. Select **Sites**, attach the ZIP and paste this prompt.
 
    ```text
@@ -55,6 +55,7 @@ Open the **Music player** example to play with the finished controls. Then creat
 
 | On the board | What you can do |
 | --- | --- |
+| Board menu | Right-click the title or a board under **Your boards**, or press and hold on a phone or tablet. Rename it, choose an emoji, upload an image or confirm deletion. |
 | Drawing | Use the pen, highlighter, shapes, editable paths, fills and gradients. |
 | Feedback | Add sticky notes, type directly on the canvas or annotate a locked preview. |
 | Prototyping | Ask for an HTML mockup, a generated image or a short critique. |
@@ -73,19 +74,20 @@ The Site stores boards, items and sidebar messages in D1. Images and snapshots g
 <summary><strong>Troubleshooting</strong></summary>
 
 - **Still queued?** Mention your copy of SketchRoom in ChatGPT and send “Check my board.” Make sure you connected the right Site.
-- **Edits disappear?** Ask Sites to check the DB and BUCKET bindings and the database migration. Keep your existing data.
+- **Edits disappear?** Ask Sites to check the DB and BUCKET bindings and both database migrations. Keep your existing data.
 - **Plugin missing?** Verify that the Site owner deployed the MCP tools and that your workspace allows plugins.
 
 </details>
 
 ## Local development
 
-Use Node.js 22.13 or later. Clone the repository and run the following commands from its root. The third command initializes a fresh local database. Run it only once per database.
+Use Node.js 22.13 or later. Clone the repository and run the following commands from its root. For a fresh local database, run both migration commands in order. If you already ran `0000`, run only `0001`. Apply each migration once.
 
 ```sh
 npm run install:ci
 npm run build
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_yellow_the_liberteens.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_mighty_joystick.sql
 npm run dev
 ```
 
@@ -97,4 +99,4 @@ Open the loopback URL printed by the dev server. Local development uses simulate
 
 Found a bug? [Open an issue](https://github.com/atlesdev/SketchRoom/issues/new) with your device, browser and steps to reproduce it. Remove private board content from screenshots.
 
-SketchRoom is released under the [MIT License](LICENSE). Bundled fonts, QR code tooling, shadcn styles and Sites tooling retain their own notices in [public/fonts](public/fonts/), [vendor](vendor/) and [scripts/vite](scripts/vite/).
+SketchRoom is released under the [MIT License](LICENSE). The picker uses [Unicode emoji data](public/emoji-license.txt). Bundled fonts, QR code tooling, shadcn styles and Sites tooling retain their own notices in [public/fonts](public/fonts/), [vendor](vendor/) and [scripts/vite](scripts/vite/).
