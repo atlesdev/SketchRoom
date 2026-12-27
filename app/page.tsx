@@ -1,4 +1,7 @@
 "use client"
+import {useDeveloper} from "./developer/session"
+import {ToolRail,DeveloperDialog} from "./developer/rail"
+import {DeveloperCanvas} from "./developer/canvas"
 import {flushSync} from "react-dom"
 import {BoardButton,BoardMenu,type BoardTarget} from "./board-menu"
 import {DrawingTools} from "./drawing-tools"
@@ -9,7 +12,7 @@ import {bounds,clamp,canFill,uid,type Item,type Fill,type Point,type Box} from "
 import {hit,swatch,assetURL,blue,shade,snapshot} from "@/lib/paint"
 import {useRoom,storeAsset,remember,recalled} from "@/lib/room"
 import {mapBox,useStage,type Tool} from "@/lib/stage"
-import {source} from "@/lib/player"
+import {source,sandboxHTML} from "@/lib/player"
 import {IconBtn,Dialog,download,copyText} from "./shared"
 import ChatPanel from "./chat"
 import {Editor,Expanded,Help,HTMLFrame,Rename} from "./editors"
@@ -29,19 +32,28 @@ export default function Page(){
  const {state,status}=room
  const [dark,setDark]=useState(false),[chat,setChat]=useState(true),[menu,setMenu]=useState(""),[modal,setModal]=useState<Modal>(""),[grid,setGrid]=useState(true)
  const [boardTarget,setBoardTarget]=useState<BoardTarget>()
+ const sourceBase=useRef<Item|undefined>(undefined)
  const [object,setObject]=useState<Item>(),[unread,setUnread]=useState(false)
  const composer=useRef<HTMLTextAreaElement>(null),file=useRef<HTMLInputElement>(null),lastReply=useRef("")
  const current=state?.board.id||"",items=state?.items||[]
  const [draft,setDraft]=useState<Item>()
  const inputRef=useRef<HTMLTextAreaElement>(null)
+ function openSource(i:Item){
+   sourceBase.current=room.current.current?.items.find(o=>o.id===i.id)
+   setObject(i);setModal("edit");setMenu("")
+ }
  function edit(i:Item){
+   if(i.kind==="html"&&i.id===dev.base?.id&&dev.dirty){
+     void dev.guard().then(ok=>{if(ok){const latest=room.current.current?.items.find(x=>x.id===i.id);if(latest&&!latest.locked){openSource(latest)}}})
+     return
+   }
    if(i.locked)return
    if(i.kind==="text"||i.kind==="sticky"){
      flushSync(()=>{choose("select");onBoard([]);setDraft(i)})
      inputRef.current?.focus({preventScroll:true})
      return
    }
-   setObject(i);setModal("edit");setMenu("")
+   openSource(i)
  }
  function finishText(commit=true){
    if(!draft)return
@@ -132,6 +144,24 @@ export default function Page(){
  }
  const {view,tool,picked,selected,box,root,path}=stage
  const one=picked.length===1?picked[0]:undefined
+ const dev=useDeveloper({room,notify,selected:one,enter:()=>{
+   if(tool==="path"&&path.count>=2)path.finish()
+   stage.cancel();setMenu("");setModal("");setBoardTarget(undefined)
+ }})
+ const chatVisible=chat&&!dev.active
+ function navigate(id:string){setMenu("");void dev.guard().then(ok=>{if(ok)room.navigate("open",id)})}
+ async function changeBoard(id:string,change:Parameters<typeof room.changeBoard>[1]){
+   if(change.action==="delete"&&id===current&&!await dev.guard())throw Error("Board kept.")
+   await room.changeBoard(id,change)
+ }
+ async function fromDeveloper(i?:Item){
+   if(!await dev.guard())return
+   dev.leave()
+   if(i){
+     const latest=room.current.current?.items.find(x=>x.id===i.id)
+     if(latest&&!latest.locked){openSource(latest)}
+   }else addHTML()
+ }
  const lettering=draft||one
  function theme(){remember("theme",dark?"light":"dark");setDark(!dark)}
  function toggleMenu(m:string){if(m==="boards"&&menu!==m)room.poll(true);setMenu(menu===m?"":m)}
@@ -144,8 +174,14 @@ export default function Page(){
  function closeChat(){setChat(false)}
  function closeAll(){setModal("");setMenu("")}
  function save(item:Item){
-   if(items.some(i=>i.id===item.id))room.apply(items.map(i=>i.id===item.id?item:i))
-   else room.apply([...items,item])
+   const latest=room.current.current?.items||items
+   const saved=latest.find(i=>i.id===item.id)
+   if(item.kind==="html"&&(saved?.locked||JSON.stringify(saved)!==JSON.stringify(sourceBase.current))){
+     notify("The preview changed elsewhere. Copy or download your HTML before reopening.")
+     return
+   }
+   if(saved)room.apply(latest.map(i=>i.id===item.id?item:i))
+   else room.apply([...latest,item])
    choose('select');stage.setSelected([item.id]);closeAll()
    if(item.kind==="html"&&(!item.html||item.w*view.z>stage.size.w*.88||item.h*view.z>stage.size.h*.85))stage.fit([item],false)
  }
@@ -162,16 +198,18 @@ export default function Page(){
    if(!lockGroups.has(k))lockGroups.set(k,[])
    lockGroups.get(k)!.push(i)
  }
- function lock(list:Item[],value=true){
+ async function lock(list:Item[],value=true){
+   if(list.some(i=>i.id===dev.base?.id)&&!await dev.guard())return
    const ids=new Set(list.map(i=>i.id))
    const lockGroup=value&&ids.size>1?uid():undefined
-   room.apply(items.map(i=>ids.has(i.id)?{...i,locked:value||undefined,lockGroup}:i))
+   room.apply((room.current.current?.items||items).map(i=>ids.has(i.id)?{...i,locked:value||undefined,lockGroup}:i))
    onBoard([]);setMenu("")
    if(value)notify(list[0].kind==="background"?"Canvas fill locked. Unlock it in the board menu.":"Locked. Use Select and tap the lock to unlock.")
  }
- function remove(){
+ async function remove(){
    if(!picked.length)return
-   room.apply(items.filter(i=>!selected.includes(i.id)));onBoard([]);setMenu("")
+   if(dev.base&&selected.includes(dev.base.id)&&!await dev.guard())return
+   room.apply((room.current.current?.items||items).filter(i=>!selected.includes(i.id)));onBoard([]);setMenu("")
  }
  function duplicate(){
    if(!picked.length)return
@@ -183,6 +221,7 @@ export default function Page(){
    choose("select");onBoard(list.map(i=>i.id));stage.fit(list,false)
  }
  async function newBoard(){
+   if(!await dev.guard())return
    closeAll()
    if(matchMedia("(max-width:850px)").matches)closeChat()
    const n=state?.boards.filter(b=>b.name.startsWith("Untitled")).length||0
@@ -211,7 +250,10 @@ export default function Page(){
    }catch(e){notify((e as Error).message)}
  }
  function upload(){setMenu("");file.current?.click()}
- function goHistory(undo:boolean){if(tool==="path"){path.history(undo);root.current?.focus({preventScroll:true});return}stage.cancel();onBoard([]);room.history(undo);setMenu("")}
+ async function goHistory(undo:boolean){
+   const prev=room.peekHistory(undo)?.find(i=>i.id===dev.base?.id)
+   if(dev.dirty&&(!prev||prev.locked||prev.html!==dev.base?.html)&&!await dev.guard())return
+   if(tool==="path"){path.history(undo);root.current?.focus({preventScroll:true});return}stage.cancel();onBoard([]);room.history(undo);setMenu("")}
  function drawButton(mode:Tool,label:string,node:React.ReactNode){
    return <IconBtn label={label} active={tool===mode} onClick={()=>switchTool(mode)}>{node}</IconBtn>
  }
@@ -232,11 +274,19 @@ export default function Page(){
      lastReply.current=m.id
      if(!chat)setUnread(true)
      const item=items.find(i=>i.id===m.target)
-     if(item&&!working.current&&tool==="select"&&!modal){stage.fit(items);onBoard([])}
+     if(item&&!dev.active&&!working.current&&tool==="select"&&!modal){stage.fit(items);onBoard([])}
    }
  },[state?.messages])
  useEffect(()=>{
    function key(e:KeyboardEvent){
+     if(e.defaultPrevented||e.isComposing)return
+     if(dev.popup){if(e.key==="Escape"&&!dev.saving)dev.resolve();return}
+     if(dev.active){
+       if(e.target instanceof HTMLElement&&e.target.closest("input,textarea,select,[contenteditable],[data-paint]"))return
+       if(e.key==="Enter"&&e.target instanceof Element&&e.target.closest("button"))return
+       if((e.metaKey||e.ctrlKey)&&["s","z"].includes(e.key.toLowerCase()))e.preventDefault()
+       dev.shortcut(e.key,e.shiftKey,e.metaKey||e.ctrlKey);return
+     }
      if(boardTarget)return
      if(e.key==="Escape"){
        if(menu==="letters"){closePicker();return}
@@ -257,7 +307,7 @@ export default function Page(){
      else if(k==="backspace"||k==="delete"){e.preventDefault();remove()}
      else if(!mod&&!e.altKey){
        const map:Record<string,Tool>={v:"select",h:"hand",p:"ink",b:"ink",m:"highlight",g:"bucket",e:"eraser",r:"rect",o:"ellipse",y:"triangle",l:"line",u:"path",a:"arrow",t:"text",n:"sticky"}
-       if(map[k])switchTool(map[k])
+       if(k==="d")void dev.open();else if(map[k])switchTool(map[k])
        else if(k==="f"){stage.fit()}
        else if(k==="?")setModal('help')
        else if(k==="+"||k==="=")stage.zoom(view.z*1.2)
@@ -267,6 +317,7 @@ export default function Page(){
      }
    }
    function paste(e:ClipboardEvent){
+     if(dev.active||dev.popup)return
      if(boardTarget)return
      if(modal||e.target instanceof HTMLElement&&e.target.closest("textarea,input"))return
      const blob=e.clipboardData?.files[0];if(blob){e.preventDefault();handleFile(blob)}
@@ -292,25 +343,28 @@ export default function Page(){
    <div className="weights">{(highlighting?[12,18,24,36]:[1.75,3.5,6.5,10]).map(n=><button key={n} aria-label={"Stroke "+n} className={stage.weight===n?"current":""} onClick={()=>stage.setWeight(n)}><span style={{height:highlighting?n*.65:n,width:highlighting?7:n,borderRadius:highlighting?2:undefined,transform:highlighting?"rotate(32deg)":undefined,background:tint}}/></button>)}</div>
    <hr/><button onClick={()=>setMenu("customPen")}><Palette/>Custom color</button><label className="switchrow">Pencil-only ink<input type="checkbox" checked={stage.penOnly} onChange={e=>stage.onlyPen(e.target.checked)}/></label>
  </div>
- return <main className={"app "+(dark?"dark ":"")+(chat?"chat-open":"")}>
+ return <main className={"app "+(dark?"dark ":"")+(chatVisible?"chat-open ":"")+(dev.active?"in-developer ":"")+(dev.preview?"testing-preview ":"")+(dev.node?"inspecting ":"")}>
    <input type="file" hidden ref={file} accept="image/jpeg,image/png,image/webp,image/gif,.html,.htm" onChange={e=>{const f=e.target.files?.[0];if(f)handleFile(f);e.target.value=""}}/>
    <section className="workspace" aria-label="Sketchroom whiteboard">
     <div className="paperbase" style={{background:bg?.fill?swatch(bg.fill,size.w,size.h):undefined}}/>
-    <div className={"surface tool-"+(stage.space?"hand":tool)} ref={root} tabIndex={-1}
+    <div className={"surface tool-"+(stage.space?"hand":tool)} ref={root} inert={dev.active} tabIndex={-1}
       style={{backgroundImage:grid?"radial-gradient(circle, var(--dot) 1px, transparent 1.1px)":"none",backgroundSize:spacing+"px "+spacing+"px",backgroundPosition:view.x+"px "+view.y+"px"}}
       onPointerDown={e=>stage.pointerDown(e)} onPointerMove={stage.pointerMove} onPointerUp={stage.pointerUp} onPointerCancel={stage.pointerCancel} onPointerLeave={()=>{if(tool==="path"&&!working.current)path.paint()}}
       onDoubleClick={stage.doubleClick} onContextMenu={e=>e.preventDefault()} onDragOver={e=>e.preventDefault()}
       onDrop={e=>{e.preventDefault();const f=e.dataTransfer.files[0],b=root.current!.getBoundingClientRect();if(f)handleFile(f,stage.coords([e.clientX-b.left,e.clientY-b.top]))}}>
       {stage.objects.filter(i=>i.kind==="html").map(i=>{
-        const live=!draft&&!i.locked&&tool==="select"&&!stage.space&&!working.current&&(stage.active===i.id||(!(typeof window!=="undefined"&&window.matchMedia("(pointer:coarse)").matches)&&(!selected.length||selected.includes(i.id))))
+        const parked=dev.dirty&&i.id===dev.base?.id&&!dev.active&&!dev.conflict
+        const live=!dev.active&&!parked&&!draft&&!i.locked&&tool==="select"&&!stage.space&&!working.current&&(stage.active===i.id||(!(typeof window!=="undefined"&&window.matchMedia("(pointer:coarse)").matches)&&(!selected.length||selected.includes(i.id))))
         return <div key={i.id} className={"htmlobj "+(i.html==="@afterglow"?"player ":"")+(i.locked?"locked ":"")+(selected.includes(i.id)?"marked":"")} style={{...mapBox(i,view),pointerEvents:live?"auto":"none"}}>
           <div className="iframebox" style={{width:i.w,height:i.h,transform:"scale("+view.z+")"}}>
             <HTMLFrame item={i} live={live}/>
+            {parked&&<div className="dev-parked"><iframe title="Draft reference" inert tabIndex={-1} sandbox="" referrerPolicy="no-referrer" srcDoc={sandboxHTML(dev.draft)}/></div>}
           </div>
           {!i.locked&&tool==="select"&&<div className="over-menu floating" onPointerDown={e=>e.stopPropagation()}>
             <IconBtn label="Move prototype" className="move" onPointerDown={e=>stage.pointerDown(e,"move",i)}><Move/></IconBtn>
             <IconBtn label="Lock prototype" onClick={()=>lock([i])}><LockKeyhole/></IconBtn>
-            <IconBtn label="Edit HTML" onClick={()=>edit(i)}><Code2/></IconBtn>
+            <IconBtn label="Developer mode for preview" onClick={()=>dev.open(i)}><Code2/></IconBtn>
+            <IconBtn label="Edit HTML" onClick={()=>edit(i)}><FileCode2/></IconBtn>
             <IconBtn label="Open prototype" onClick={()=>expand(i)}><Expand/></IconBtn>
           </div>}
         </div>
@@ -336,7 +390,8 @@ export default function Page(){
        {one?.kind==="path"&&<IconBtn label="Edit path" onClick={()=>stage.editPath(one)}><PenTool/></IconBtn>}
        {one&&canFill(one)&&<IconBtn label="Edit fill" onClick={()=>editFill(one)}>{one.fill?<i className="mini-fill" style={{background:swatch(one.fill)}}/>:<PaintBucket/>}</IconBtn>}
        {one&&["sticky","text"].includes(one.kind)&&<IconBtn label="Text color" data-menu="" onClick={()=>textPicker(one)}><i className="mini-fill" style={{background:letterColor(one,dark)}}/></IconBtn>}
-       {one&&["sticky","text","html"].includes(one.kind)&&<IconBtn label={one.kind==="html"?"Edit code":"Edit text"} onClick={()=>edit(one)}>{one.kind==="html"?<Code2/>:<SquarePen/>}</IconBtn>}
+       {one?.kind==="html"&&<IconBtn label="Inspect HTML" onClick={()=>dev.open(one)}><Code2/></IconBtn>}
+       {one&&["sticky","text","html"].includes(one.kind)&&<IconBtn label={one.kind==="html"?"Edit code":"Edit text"} onClick={()=>edit(one)}>{one.kind==="html"?<FileCode2/>:<SquarePen/>}</IconBtn>}
        {one&&["image","html"].includes(one.kind)&&<IconBtn label="Open preview" onClick={()=>expand(one)}><Expand/></IconBtn>}
        <IconBtn label="Lock selection" onClick={()=>lock(picked)}><LockKeyhole/></IconBtn>
        <IconBtn label="Duplicate" onClick={duplicate}><Copy/></IconBtn>
@@ -356,7 +411,7 @@ export default function Page(){
           {!!locked.length&&<button onClick={()=>lock(locked,false)}><LockKeyholeOpen/>Unlock all ({locked.length})</button>}
           <hr/><div className="micro">Your boards</div>
           <div className="boardlist">{state.boards.map(b=><BoardButton key={b.id} board={b} open={setBoardTarget}
-            activate={()=>{setMenu("");room.navigate("open",b.id)}}>{b.id===current&&<Check className="end"/>}</BoardButton>)}</div>
+            activate={()=>navigate(b.id)}>{b.id===current&&<Check className="end"/>}</BoardButton>)}</div>
           <hr/><button onClick={()=>{setGrid(!grid);remember("grid",grid?"off":"on")}}><Grid2x2/>{grid?"Hide dots":"Show dots"}</button>
           <button onClick={theme}>{dark?<Sun/>:<Moon/>}{dark?"Light mode":"Dark mode"}</button>
           <button onClick={()=>{setMenu("");setModal('help')}}><CircleHelp/>How it works</button>
@@ -372,7 +427,8 @@ export default function Page(){
       </div>
       {!chat&&<button className="floating showchat" onClick={()=>openChat()} aria-label="Open chat"><PanelRightOpen size={19}/><span>Chat</span>{unread&&<i/>}</button>}
     </div>
-    <div className="tools floating" data-menu="" role="toolbar" aria-label="Drawing tools">
+    {dev.active&&<DeveloperCanvas d={dev} dark={dark} theme={theme}/>}
+    <ToolRail d={dev} add={()=>fromDeveloper()}>
       {drawButton("select","Select (V)",<MousePointer2 fill="currentColor"/>)}
       {drawButton("hand","Pan (H)",<Hand/>)}
       <span className="separator"/>
@@ -387,14 +443,12 @@ export default function Page(){
         <DrawingTools group="shapes" tool={tool} open={menu==="shapes"} show={()=>setMenu("shapes")} close={()=>setMenu("")} select={switchTool}/>
       </div>
       {drawButton("arrow","Arrow (A)",<ArrowUpRight/>)}
+      <div className="toolslot"><IconBtn label="Add image" className="hasmore" active={menu==="image"} onClick={()=>toggleMenu("image")}><Picture/></IconBtn>
+       {menu==="image"&&<div className="popover image-menu"><button onClick={upload}><ImagePlus/>Upload image</button><button onClick={pasteImage}><Clipboard/>Paste image</button><button onClick={addHTML}><FileCode2/>Add HTML</button></div>}
+      </div>
       {drawButton("text","Text (T)",<Type/>)}
       {drawButton("sticky","Sticky note (N)",<StickyNote/>)}
-      <span className="separator"/>
-      <div className="toolslot"><IconBtn label="Add image" className="hasmore" active={menu==="image"} onClick={()=>toggleMenu("image")}><Picture/></IconBtn>
-       {menu==="image"&&<div className="popover image-menu"><button onClick={upload}><ImagePlus/>Upload image</button><button onClick={pasteImage}><Clipboard/>Paste image</button></div>}
-      </div>
-      <IconBtn label="Add HTML" onClick={addHTML}><Code2/></IconBtn>
-    </div>
+    </ToolRail>
     {menu==="letters"&&lettering&&<PaintPanel right={pickerRight} key={lettering.id} title="Text color" fill={{...brush,mode:"solid",a:letterColor(lettering,dark)}} pen dark={dark} gaps={gaps} setGaps={setGaps} begin={begin} canvasLabel="" close={closePicker}
       change={f=>draft?setDraft({...draft,textColor:f.a}):patch(lettering.id,{textColor:f.a})}/>}
     {(menu==="fill"||menu==="customPen")&&<PaintPanel key={menu+target}
@@ -422,20 +476,25 @@ export default function Page(){
      <IconBtn label="Whiteboard help" onClick={()=>setModal("help")}><CircleHelp/></IconBtn>
     </div>
    </section>
-   {chat&&<div className="chatback" onClick={closeChat}/>}
-   <ChatPanel key={current} state={state} room={room} selection={picked} viewport={stage.viewport} open={chat} close={closeChat} help={()=>setModal("help")} focus={show} expand={expand} upload={upload} notify={notify} composer={composer} snapshot={asset=>expand({kind:'image',asset,id:'snapshot',title:'Question snapshot',w:800,h:600,x:0,y:0})}/>
-   {modal==="connect"&&<Connect board={state.board} close={closeAll} open={id=>{closeAll();room.navigate("open",id)}}/>}
+   {chatVisible&&<div className="chatback" onClick={closeChat}/>}
+   <ChatPanel key={current} state={state} room={{...room,ask:async(message,scope,visible,mid)=>{
+     if(!await dev.guard())throw Error("Your question hasn’t been sent.")
+     const latest=room.current.current!.items
+     await room.ask(message,scope,visible.map(i=>latest.find(a=>a.id===i.id)||i),mid)
+   }}} selection={picked} viewport={stage.viewport} open={chatVisible} close={closeChat} help={()=>setModal("help")} focus={show} expand={expand} upload={upload} notify={notify} composer={composer} snapshot={asset=>expand({kind:'image',asset,id:'snapshot',title:'Question snapshot',w:800,h:600,x:0,y:0})}/>
+   {modal==="connect"&&<Connect board={state.board} close={closeAll} open={id=>{closeAll();navigate(id)}}/>}
    {modal==="help"&&<Help onClose={closeAll}/>}
    {modal==="rename"&&<Rename value={state.board.name} cancel={closeAll} submit={name=>{room.send('rename',{name}).then(closeAll).catch(e=>notify(e.message))}}/>}
    {modal==="edit"&&object&&<Editor item={object} save={save} cancel={closeAll} notify={notify}/>}
-   {modal==="expand"&&object&&<Expanded item={object} edit={()=>edit(object)} close={closeAll}/>}
+   {modal==="expand"&&object&&<Expanded inspect={()=>dev.open(object)} item={object} edit={()=>edit(object)} close={closeAll}/>}
    {modal==="export"&&<Dialog title={picked.length?"Export selection":"Export board"} onClose={closeAll}>
     <div className="exports">
       <button disabled={!items.length} onClick={exportPNG}><FileImage/><span><strong>PNG image</strong><small>Includes annotations over previews. Unsupported HTML appears as a labeled frame.</small></span></button>
       {(picked.length?picked:items).filter(i=>i.kind==="html").map(i=><button key={i.id} onClick={()=>{download(new Blob([source(i.html)],{type:"text/html"}),(i.title||"prototype")+".html");closeAll()}}><FileCode2/><span><strong>{i.title}</strong><small>Standalone HTML file</small></span></button>)}
       <button onClick={async()=>{if(await copyText(boardURL(current)))notify("Copied private board link");closeAll()}}><Link2/><span><strong>Copy private link</strong><small>Open this board on another device with your account.</small></span></button>
     </div></Dialog>}
-   {boardTarget&&<BoardMenu target={boardTarget} close={()=>setBoardTarget(undefined)} change={room.changeBoard}/>}
+   {boardTarget&&<BoardMenu target={boardTarget} close={()=>setBoardTarget(undefined)} change={changeBoard}/>}
+   <DeveloperDialog d={dev} add={()=>fromDeveloper()} edit={i=>fromDeveloper(i)}/>
    {message&&<div className="toast" role="status">{message}</div>}
  </main>
 }

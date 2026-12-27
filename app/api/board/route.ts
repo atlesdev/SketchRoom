@@ -1,3 +1,4 @@
+import {replaceHTML,applyHTML,deleteHTML,removeOthers,insertHTML} from "@/lib/developer/write"
 import {discardUnused,browserOwner,db,sql,list,meta,getView,fail,check,increment,createBoard,addItem,json,bucket,fileKey} from "@/lib/store"
 import {isId,validItem,validBox, type Item} from "@/lib/board"
 export const dynamic="force-dynamic"
@@ -62,13 +63,48 @@ export async function POST(r:Request) {
         const next=boards.find(board=>board.id===current)??boards[0]
         return json(await getView(owner,next.id))
       }
+      case "applyHTML":{
+        const old=a.base as Item
+        check(old&&old.kind==="html"&&validItem(old)&&!old.locked&&typeof a.html==="string")
+        const next:Item={...old,html:a.html}
+        check(validItem(next),"This HTML is too large to save. Download the draft to keep your changes.")
+        const [write]=await db().batch([
+          sql(applyHTML,JSON.stringify(next),owner,id,old.id,JSON.stringify(old),owner,id),
+          sql("UPDATE boards SET revision=revision+1,updated=?,previewRevision=-1 WHERE owner=? AND id=? AND EXISTS (SELECT 1 FROM items WHERE owner=? AND board=? AND id=? AND body=?)",Date.now(),owner,id,owner,id,old.id,JSON.stringify(next))
+        ])
+        const view=await getView(owner,id)
+        const same=view.items.some(i=>i.id===old.id&&JSON.stringify(i)===JSON.stringify(next))
+        // An acknowledged retry of the identical write is safe.
+        return json({view,accepted:same,written:!!write.meta.changes})
+      }
       case "edit":{
         const up:Item[]=a.up,del:string[]=a.del
         check(Array.isArray(up)&&Array.isArray(del)&&up.length+del.length<=2000&&del.every(isId)&&up.every(validItem))
-        const now=Date.now(),ops=up.map(i=>addItem(owner,id,i,now,true))
-        if(del.length)ops.push(sql("DELETE FROM items WHERE owner=? AND board=? AND id IN (SELECT value FROM json_each(?))",owner,id,JSON.stringify(del)))
+        const expected=new Map<string,Item|null>(a.expected||[])
+        const now=Date.now(),ops:ReturnType<typeof sql>[]=[],guarded=new Map<number,string>()
+        for(const i of up){
+          if(i.kind!=="html"){ops.push(addItem(owner,id,i,now,true));continue}
+          const base=expected.get(i.id)
+          check(base!==undefined,"Refresh SketchRoom before saving HTML changes.")
+          guarded.set(ops.length,i.id)
+          if(base===null)ops.push(sql(insertHTML,owner,id,i.id,JSON.stringify(i),now,owner,id))
+          else {
+            check(base.kind==="html"&&base.id===i.id&&validItem(base))
+            ops.push(sql(replaceHTML,JSON.stringify(i),owner,id,i.id,JSON.stringify(base)))
+          }
+        }
+        const other:string[]=[]
+        for(const key of del){
+          const base=expected.get(key)
+          if(!base){other.push(key);continue}
+          check(base.kind==="html"&&base.id===key&&validItem(base))
+          guarded.set(ops.length,key)
+          ops.push(sql(deleteHTML,owner,id,key,JSON.stringify(base)))
+        }
+        if(other.length)ops.push(sql(removeOthers,owner,id,JSON.stringify(other)))
         const result=await db().batch([...ops,increment(owner,id),sql("SELECT revision FROM boards WHERE owner=? AND id=?",owner,id)])
-        return json({revision:(result[result.length-1].results[0] as {revision:number}).revision})
+        const conflicts=[...guarded].filter(([n])=>!result[n].meta.changes).map(([,key])=>key)
+        return json({revision:(result[result.length-1].results[0] as {revision:number}).revision,conflicts})
       }
       case "ask":{
         const c=a.context

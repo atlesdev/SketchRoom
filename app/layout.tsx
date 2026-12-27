@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./developer/developer.css"
 
 export const metadata: Metadata = {
   title: "Sketchroom — UI whiteboard",

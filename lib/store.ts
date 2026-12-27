@@ -45,7 +45,7 @@ export async function messages(owner:string,board:string) {
   return rows.reverse().map(chatOf)
 }
 export function addItem(owner:string,board:string,i:Item,time:number,update=false) {
-  return sql("INSERT OR IGNORE INTO items(owner,board,id,body,created) VALUES(?,?,?,?,?)"+(update?" ON CONFLICT(owner,board,id) DO UPDATE SET body=excluded.body":""),owner,board,i.id,JSON.stringify(i),time)
+  return sql("INSERT OR IGNORE INTO items(owner,board,id,body,created) VALUES(?,?,?,?,?)"+(update?" ON CONFLICT(owner,board,id) DO UPDATE SET body=excluded.body WHERE json_extract(items.body,'$.kind')!='html'":""),owner,board,i.id,JSON.stringify(i),time)
 }
 export const increment=(owner:string,board:string)=>sql("UPDATE boards SET revision=revision+1,updated=? WHERE owner=? AND id=?",Date.now(),owner,board)
 export async function createBoard(owner:string,id:string,name:string,sample=false) {
