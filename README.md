@@ -69,6 +69,12 @@ Open the **Music player** example to play with the finished controls. Then creat
 
 ## Developer mode
 
+<a href="docs/assets/sketchroom-developer-mode.webp?raw=true">
+  <img width="100%" src="docs/assets/sketchroom-developer-mode.webp" alt="SketchRoom Developer mode with Add to bag selected in Layers on the left, outlined on the Forma lamp shop preview in the center, and a red fill selected in the Style inspector on the right.">
+</a>
+
+<p align="center"><em>Changing the fill of the <strong>Add to bag</strong> layer updates the Forma lamp shop preview instantly.</em></p>
+
 Select an unlocked HTML preview and press **D** or tap the **code icon** in the bottom-right switch. If the board has several previews, choose the one you want to edit.
 
 1. **Select an element** on the design or in **Layers**. Double-click text to rewrite it, drag a blue handle to resize, or use the right inspector for type, colors, borders, padding and layout.
