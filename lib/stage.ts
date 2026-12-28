@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState, type PointerEvent as PE} from "react"
+import {contacts,type Contact,type Motion as CameraMotion} from "./developer/camera"
 import {bounds,clamp,overlap,uid,type Item,type Point,type Box} from "./board"
 import {screenCanvas,drawItem,hit,makeStroke,shade,ink,type View} from "./paint"
 import {usePathEditor} from "./path-editor"
@@ -24,6 +25,7 @@ export function useStage(board:string,items:Item[],apply:(items:Item[])=>void,wo
   const [view,setView]=useState({x:0,y:0,z:1}),v=useRef<View>(view),auto=useRef(true)
   const [size,setSize]=useState({w:0,h:0})
   const gesture=useRef<Motion|null>(null),pointers=useRef(new Map<number,Point>()),stylus=useRef(false)
+  const frameTouches=useRef(contacts())
   const [stamp,refresh]=useState(0)
   const [active,setActive]=useState<string>()
   const objects=display||items
@@ -50,6 +52,17 @@ export function useStage(board:string,items:Item[],apply:(items:Item[])=>void,wo
     const q=coords(p),z=clamp(to,.025,7)
     position({z,x:p[0]-q[0]*z,y:p[1]-q[1]*z})
   }
+  function frameZoom(m:CameraMotion){
+    const el=root.current
+    if(!el||el.inert||gesture.current)return
+    const b=el.getBoundingClientRect(),[x,y]=coords([m.from.x-b.left,m.from.y-b.top])
+    const z=clamp(v.current.z*m.factor,.025,7)
+    position({z,x:m.to.x-b.left-x*z,y:m.to.y-b.top-y*z})
+  }
+  const navigation={zoom:frameZoom,touch:(t:Contact)=>{
+    const m=frameTouches.current.update("frame",t)
+    if(m)frameZoom(m)
+  }}
   const path=usePathEditor(tool==="path",strokeLayer,view,size,dark,color,weight,(item,replace)=>{
     if(!replace)apply([...items,item])
     else if(items.some(i=>i.id===item.id&&!i.locked))apply(items.map(i=>i.id===item.id?item:i))
@@ -69,6 +82,7 @@ export function useStage(board:string,items:Item[],apply:(items:Item[])=>void,wo
     const el=strokeLayer.current
     if(gesture.current?.action==="path")path.abortDrag()
     if(el&&gesture.current?.action==="ink"){const c=el.getContext("2d");c?.setTransform(1,0,0,1,0,0);c?.clearRect(0,0,el.width,el.height)}
+    frameTouches.current.clear()
     working.current=false;gesture.current=null;stylus.current=false;pointers.current.clear()
     setDisplay(null);setOverlay(undefined);setMarquee(undefined)
   }
@@ -95,8 +109,22 @@ export function useStage(board:string,items:Item[],apply:(items:Item[])=>void,wo
   useEffect(()=>{
     if(!root.current||!board)return
     const el=root.current
+    const area=el.parentElement!
+    let scale=0
+    function safari(event:Event){
+      if(el.inert)return
+      const e=event as Event&{scale:number,clientX:number,clientY:number}
+      e.preventDefault()
+      const p={x:e.clientX??el.clientWidth/2,y:e.clientY??el.clientHeight/2}
+      if(e.type==="gesturechange"&&scale&&e.scale>0&&!pointers.current.size)
+        frameZoom({from:p,to:p,factor:e.scale/scale})
+      scale=e.type==="gestureend"?0:e.scale||1
+    }
+    const gestures=["gesturestart","gesturechange","gestureend"]
     function wheel(e:WheelEvent){
-      if(e.target instanceof Element&&e.target.closest("button,textarea,input,.popover,.floating,.over-menu"))return
+      if(el.inert)return
+      if(!e.ctrlKey&&!e.metaKey&&(!el.contains(e.target as Node)||e.target instanceof Element&&e.target.closest("button,textarea,input,.popover,.floating,.over-menu")))return
+      if(scale){e.preventDefault();return}
       e.preventDefault()
       const rect=el.getBoundingClientRect()
       if(e.ctrlKey||e.metaKey||e.deltaMode!==0||(!e.deltaX&&Math.abs(e.deltaY)>=85)){
@@ -106,9 +134,14 @@ export function useStage(board:string,items:Item[],apply:(items:Item[])=>void,wo
     const down=(e:KeyboardEvent)=>{if(e.code==='Space'&&!(e.target instanceof HTMLElement&&e.target.closest('input,textarea,button,[contenteditable]'))){setSpace(true);e.preventDefault()}}
     const up=(e:KeyboardEvent)=>{if(e.code==='Space')setSpace(false)}
     const blur=()=>{setSpace(false);cancel()}
-    el.addEventListener("wheel",wheel,{passive:false})
+    area.addEventListener("wheel",wheel,{capture:true,passive:false})
+    for(const k of gestures)area.addEventListener(k,safari,{capture:true,passive:false})
     window.addEventListener("keydown",down);window.addEventListener("keyup",up);window.addEventListener('blur',blur)
-    return()=>{el.removeEventListener('wheel',wheel);window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener('blur',blur)}
+    return()=>{
+      area.removeEventListener('wheel',wheel,true)
+      for(const k of gestures)area.removeEventListener(k,safari,true)
+      frameTouches.current.clear()
+      window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener('blur',blur)}
   },[board])
   function paint() {
     if(!surface.current||!size.w)return
@@ -284,6 +317,6 @@ export function useStage(board:string,items:Item[],apply:(items:Item[])=>void,wo
     if(g.action==="move"&&g.list===g.snaps&&g.ids.length===1&&e.pointerType==="touch"&&items.some(i=>i.id===g.ids[0]&&i.kind==="html"))setActive(g.ids[0])
     cancel();refresh(i=>i+1)
   }
-  return {path,editPath,root,surface,strokeLayer,size,view,position,fit,zoom,coords,center,viewport,tool,useTool,space,selected,setSelected,picked,box,overlay,marquee,objects,penOnly,onlyPen,color:tool==="highlight"?marker:color,setColor:tool==="highlight"?setMarker:setColor,weight:tool==="highlight"?broad:weight,setWeight:tool==="highlight"?setBroad:setWeight,active,setActive,cancel,pointerCancel:(e:PE<HTMLDivElement>)=>{if(gesture.current?.who===e.pointerId||pointers.current.has(e.pointerId))cancel()},pointerDown,pointerMove,pointerUp,
+  return {path,editPath,navigation,root,surface,strokeLayer,size,view,position,fit,zoom,coords,center,viewport,tool,useTool,space,selected,setSelected,picked,box,overlay,marquee,objects,penOnly,onlyPen,color:tool==="highlight"?marker:color,setColor:tool==="highlight"?setMarker:setColor,weight:tool==="highlight"?broad:weight,setWeight:tool==="highlight"?setBroad:setWeight,active,setActive,cancel,pointerCancel:(e:PE<HTMLDivElement>)=>{if(gesture.current?.who===e.pointerId||pointers.current.has(e.pointerId))cancel()},pointerDown,pointerMove,pointerUp,
     doubleClick:(e:React.MouseEvent<HTMLDivElement>)=>{if(tool==="path"){path.finish();return}if(tool!=="select")return;const item=pick(coords(local(e)));if(item?.kind==="path")editPath(item);else if(item&&["sticky","text","html"].includes(item.kind))edit(item)}}
 }

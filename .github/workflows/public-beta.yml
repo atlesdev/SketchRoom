@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
 
-concurrency: sketchroom-v0.1.0-beta.3
+concurrency: sketchroom-v0.1.0-beta.4
 
 jobs:
   release:
@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      TAG: v0.1.0-beta.3
-      FILE: SketchRoom-Sites-v0.1.0-beta.3.zip
+      TAG: v0.1.0-beta.4
+      FILE: SketchRoom-Sites-v0.1.0-beta.4.zip
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,14 +28,30 @@ jobs:
           set -euo pipefail
           export LC_ALL=C
           actual=$(git ls-files -z -- . ':(exclude).github' | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
-          test "$actual" = "d00e53417de6fd3013b24b214ec5640c969f88555a0110ff80186f79b4d72542"
+          test "$actual" = "3813a118e999b7f34ca8873478b6708e61c5dccc13f11441c75212e8c923826e"
           git archive --format=zip --prefix=SketchRoom/ -o "$FILE" HEAD -- . ':(exclude).github'
           unzip -tq "$FILE"
           unzip -q "$FILE" -d "$RUNNER_TEMP/beta"
           cd "$RUNNER_TEMP/beta/SketchRoom"
-          for path in README.md CHATGPT.md LICENSE app/mcp/route.ts app/board-menu.tsx app/api/board/route.ts lib/board-menu.ts lib/emoji-data.json public/emoji-license.txt tests/board-menu.test.mjs drizzle/0000_yellow_the_liberteens.sql drizzle/0001_mighty_joystick.sql app/gradient.tsx app/picker-position.ts lib/gradient.ts tests/gradient.test.mjs package-lock.json docs/assets/sketchroom-board.jpg docs/assets/sketchroom-light.jpg; do
+          required=(
+            README.md CHATGPT.md LICENSE package.json package-lock.json
+            app/mcp/route.ts app/api/board/route.ts app/board-menu.tsx
+            lib/board-menu.ts lib/emoji-data.json public/emoji-license.txt tests/board-menu.test.mjs
+            drizzle/0000_yellow_the_liberteens.sql drizzle/0001_mighty_joystick.sql
+            app/gradient.tsx app/picker-position.ts lib/gradient.ts tests/gradient.test.mjs
+            app/developer/{canvas,inspector,layers,rail}.tsx app/developer/{navigation,session}.ts
+            app/developer/developer.css lib/developer/{camera,frame-motion,frame,source,write}.ts
+            tests/{developer,developer-write,layers,navigation}.test.mjs
+            docs/assets/sketchroom-{board,light}.jpg
+          )
+          for path in "${required[@]}"; do
             test -s "$path"
           done
+          jq -e --arg version "${TAG#v}" '.version == $version and .dependencies.parse5 != null' package.json
+          jq -e --arg version "${TAG#v}" '.version == $version and .packages[""].version == $version' package-lock.json
+          download="https://github.com/atlesdev/SketchRoom/releases/download/$TAG/$FILE"
+          test "$(grep -Fc "$download" README.md)" -eq 2
+          grep -Fq "https://github.com/atlesdev/SketchRoom/releases/tag/$TAG" README.md
           jq -e 'has("project_id") == false and .d1 == "DB" and .r2 == "BUCKET" and (.capabilities | index("mcp") != null)' .openai/hosting.json
       - name: Publish and verify the downloadable ZIP
         env:
@@ -43,9 +59,23 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
+            cat > "$RUNNER_TEMP/notes.md" <<EOF
+          **[Download $FILE](https://github.com/atlesdev/SketchRoom/releases/download/$TAG/$FILE)** · [Installation guide](https://github.com/atlesdev/SketchRoom/tree/$TAG#install-in-chatgpt)
+
+          ## Developer mode
+
+          Select an unlocked HTML preview and press **D** or use the bottom-right mode switch.
+
+          - Edit text, colors, typography, borders, spacing and sizing on the board.
+          - Right-click or press and hold to manage layers. Drag layers between groups to rearrange the design.
+          - Pinch over the canvas or design to zoom. The inspector opens on the right and the controls move with it.
+          - Try your draft with **Preview**. **Apply** updates the original HTML and download in one undo step. **Discard** restores the saved version.
+
+          Attach the ZIP to ChatGPT Sites. For an existing installation, ask Sites to update it in place and preserve your boards, storage and plugin. No new migration is needed from Beta 3.
+          EOF
             gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --prerelease \
-              --title "SketchRoom v0.1.0-beta.3 — Board menu and emoji picker" \
-              --notes "Download **$FILE** below. Attach it to a ChatGPT conversation with Sites and follow the [installation prompt](https://github.com/atlesdev/SketchRoom/tree/$TAG#install-in-chatgpt). Right-click the board title or an entry under Your boards, or press and hold on a phone or tablet. Rename the board, choose a searchable emoji or upload an image. Deletion asks for confirmation. Sites and plugin permissions are required. Each new installation starts with fresh storage."
+              --title "SketchRoom $TAG — Developer mode" \
+              --notes-file "$RUNNER_TEMP/notes.md"
           fi
           gh release download "$TAG" --pattern "$FILE" --dir "$RUNNER_TEMP/check"
           cmp "$FILE" "$RUNNER_TEMP/check/$FILE"

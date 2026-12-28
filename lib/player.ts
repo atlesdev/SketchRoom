@@ -95,4 +95,4 @@ export const exampleCode=`<!doctype html>
 <script>let count = 0</script>
 </html>`
 export const source=(html?:string)=>html==="@afterglow"?player:html||""
-export const sandboxHTML=(html?:string)=>`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"><style>html,body{margin:0}html{background:transparent}</style>`+frameSnapshotScript+source(html).replace(/<!doctype[^>]*>/i,"")
+export const sandboxHTML=(html?:string,setup="")=>`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"><style>html,body{margin:0}html{background:transparent}</style>`+setup+frameSnapshotScript+source(html).replace(/<!doctype[^>]*>/i,"")

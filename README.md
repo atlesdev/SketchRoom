@@ -4,15 +4,16 @@
 <h1 align="center">SketchRoom</h1>
 <p align="center"><strong>Draw a rough interface. Try a working prototype on the same board.</strong></p>
 <p align="center">
-  <a href="https://github.com/atlesdev/SketchRoom/releases/tag/v0.1.0-beta.3"><img alt="v0.1 beta 3" src="https://img.shields.io/badge/v0.1-beta%203-3466fa?style=flat"></a>
+  <a href="https://github.com/atlesdev/SketchRoom/releases/tag/v0.1.0-beta.4"><img alt="v0.1 beta 4" src="https://img.shields.io/badge/v0.1-beta%204-3466fa?style=flat"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-16865c?style=flat"></a>
   <a href="#install-in-chatgpt"><img alt="Runs on ChatGPT Sites" src="https://img.shields.io/badge/ChatGPT-Sites-20242b?style=flat"></a>
   <a href="app/mcp/route.ts"><img alt="MCP tools" src="https://img.shields.io/badge/MCP-4%20tools-7551bd?style=flat"></a>
 </p>
 <p align="center">
-  <strong><a href="https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.3/SketchRoom-Sites-v0.1.0-beta.3.zip">Download the Sites ZIP</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.4/SketchRoom-Sites-v0.1.0-beta.4.zip">Download the Beta 4 ZIP</a></strong> &nbsp; · &nbsp;
   <a href="#install-in-chatgpt">Install</a> &nbsp; · &nbsp;
   <a href="#try-it">First sketch</a> &nbsp; · &nbsp;
+  <a href="#developer-mode">Developer mode</a> &nbsp; · &nbsp;
   <a href="#local-development">Develop locally</a> &nbsp; · &nbsp;
   <a href="https://github.com/atlesdev/SketchRoom/issues">Feedback</a>
 </p>
@@ -22,13 +23,13 @@
   <img width="100%" src="docs/assets/sketchroom-light.jpg" alt="SketchRoom’s sample board with a hand-drawn music player on the left, an interactive HTML player on the right and the ChatGPT conversation alongside.">
 </picture>
 
-SketchRoom is an open-source whiteboard for designing with ChatGPT. Draw with a pencil, lay out shapes or paste a screenshot. Ask for a working HTML prototype, then lock it and draw your next changes directly over it.
+SketchRoom is an open-source whiteboard for designing with ChatGPT. Draw with a pencil, lay out shapes or paste a screenshot. Ask for a working HTML prototype, then edit it directly in **Developer mode** or lock it and sketch your changes on top.
 
 ## Install in ChatGPT
 
 You'll need [ChatGPT Sites](https://help.openai.com/en/articles/20001339-creating-and-using-chatgpt-sites) and permission to create and use [Site-hosted plugins](https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites). Building a Site uses your ChatGPT or Codex allowance. No terminal or separate API key is required.
 
-1. **[Download SketchRoom for Sites](https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.3/SketchRoom-Sites-v0.1.0-beta.3.zip)** and keep it zipped.
+1. **[Download SketchRoom for Sites](https://github.com/atlesdev/SketchRoom/releases/download/v0.1.0-beta.4/SketchRoom-Sites-v0.1.0-beta.4.zip)** and keep it zipped.
 2. Start a chat on web or desktop. Select **Sites**, attach the ZIP and paste this prompt.
 
    ```text
@@ -41,7 +42,9 @@ You'll need [ChatGPT Sites](https://help.openai.com/en/articles/20001339-creatin
 
 3. Open the private Site link and **install or connect** the SketchRoom plugin when prompted. If the card is missing, look under **Plugins → Personal → Created by you** in the same account and workspace.
 
-Each installation gets its own storage and personal plugin. When upgrading, ask Sites to update your existing copy and preserve its data. See [CHATGPT.md](CHATGPT.md) for the deployment instructions.
+Each new installation gets its own storage and personal plugin.
+
+**Upgrading an existing Site?** Attach the same ZIP, identify your Site and ask Sites to update it in place. Keep its project ID, boards, storage, plugin and access settings. Developer mode adds no database migration beyond Beta 3. See [CHATGPT.md](CHATGPT.md#updates) for upgrade details.
 
 ## Try it
 
@@ -59,9 +62,21 @@ Open the **Music player** example to play with the finished controls. Then creat
 | Drawing | Use the pen, highlighter, shapes, editable paths, fills and gradients. |
 | Feedback | Add sticky notes, type directly on the canvas or annotate a locked preview. |
 | Prototyping | Ask for an HTML mockup, a generated image or a short critique. |
+| [Developer mode](#developer-mode) | Edit a working prototype, rearrange layers and try changes before saving. |
 | Desktop and iPad | Scan the board QR code on a second device signed in to the same account. |
 
 [Light screenshot](docs/assets/sketchroom-light.jpg) · [Dark screenshot](docs/assets/sketchroom-board.jpg)
+
+## Developer mode
+
+Select an unlocked HTML preview and press **D** or tap the **code icon** in the bottom-right switch. If the board has several previews, choose the one you want to edit.
+
+1. **Select an element** on the design or in **Layers**. Double-click text to rewrite it, drag a blue handle to resize, or use the right inspector for type, colors, borders, padding and layout.
+2. **Arrange layers.** Right-click or press and hold in either view to cut, copy, paste, duplicate, rename, reorder or delete. Drag a layer by its icon to a line between siblings or onto a group to move it inside.
+3. **Test the draft.** Choose **Preview** to try buttons and interactions, then **Back** to keep editing. Pinch over the design or canvas to zoom. Press **F** to fit the preview.
+4. **Save or discard.** **Apply** updates the original HTML and its download. One board undo reverses the whole edit. **Discard** returns to the saved HTML.
+
+Switching to Sketch keeps the draft in the current tab. Apply it before closing or reloading the tab. Elements created only by JavaScript may need changes through **Edit HTML**.
 
 <details>
 <summary><strong>Storage and privacy</strong></summary>
@@ -94,6 +109,8 @@ npm run dev
 Open the loopback URL printed by the dev server. Local development uses simulated identity and local storage. Keep the dev server on your machine. The hosted plugin requires a Sites deployment.
 
 [Editor](app/) · [Drawing engine](lib/) · [ChatGPT tools](app/mcp/route.ts) · [Database schema](db/schema.ts)
+
+Run the regression tests with `node --experimental-strip-types --test tests/*.test.mjs` and type-check with `npx tsc --noEmit`.
 
 ## Feedback and license
 

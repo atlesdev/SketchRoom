@@ -35,8 +35,12 @@ Return the private URL, plugin connection status, verified checks, skipped check
 
 In a local test board, change the name and emoji from the board menu. Reload to confirm both persist. Use a disposable board to check deletion and make sure the other boards remain available.
 
+## Developer mode check
+
+In an isolated test board, select an unlocked HTML preview with a heading and a button. Press **D** or use the bottom-right code icon. Change the heading, duplicate a layer and drag it to a new position. Confirm that **Preview** runs the draft and **Back** returns to editing. Check both **Discard** and **Apply**. After applying, verify the HTML download, reload the board and confirm the saved changes persist.
+
 ## Updates
 
 Only when the user explicitly asks to upgrade, identify their existing Site and keep its project ID, audience, storage, plugin and local customizations. Review changes and migrations before applying them. Never overwrite their hosting configuration with the ID-free release manifest.
 
-The board menu adds the nullable `boards.icon` column in `0001_mighty_joystick.sql`. Keep migration `0000` intact. Apply only pending migrations.
+The board menu adds the nullable `boards.icon` column in `0001_mighty_joystick.sql`. Keep migration `0000` intact. Apply only pending migrations. Beta 4 adds no new migration. Deploy the board API and editor together so Developer mode can check for conflicting edits before saving.
