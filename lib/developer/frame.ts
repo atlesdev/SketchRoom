@@ -1,3 +1,4 @@
+import {motionScript} from "./frame-motion"
 import {instrument,properties,type Doc} from "./source"
 
 export type Rect={x:number;y:number;w:number;h:number}
@@ -6,7 +7,7 @@ export function editDocument(doc:Doc){
  const key=crypto.randomUUID().replaceAll("-","")
  const marker="data-sr-"+key
  const policy="default-src 'none'; img-src data: blob:; font-src data:; media-src data: blob:; style-src 'unsafe-inline'; script-src 'nonce-"+key+"'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
- return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><style>html,body{margin:0}html{background:transparent}*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}body *{cursor:default!important;user-select:none!important;-webkit-user-select:none!important}body [contenteditable="plaintext-only"]{cursor:text!important;user-select:text!important;-webkit-user-select:text!important;outline:none!important}</style><script nonce="'+key+'">('+bridge+')('+JSON.stringify(marker)+','+JSON.stringify(properties)+')</script>'+instrument(doc,marker).replace(/<!doctype[^>]*>/i,"")
+ return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><style>html,body{margin:0}html{background:transparent;touch-action:pan-x pan-y!important;-webkit-touch-callout:none}*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}body *{cursor:default!important;user-select:none!important;-webkit-user-select:none!important}body [contenteditable="plaintext-only"]{cursor:text!important;user-select:text!important;-webkit-user-select:text!important;outline:none!important}</style><script nonce="'+key+'">'+motionScript(true)+';('+bridge+')('+JSON.stringify(marker)+','+JSON.stringify(properties)+')</script>'+instrument(doc,marker).replace(/<!doctype[^>]*>/i,"")
 }
 
 // Runs only inside the opaque edit iframe. The host keeps the source and all
@@ -137,20 +138,44 @@ const bridge=String.raw`function(marker,keys){
   if(over!==key){over=key;queue()}
  },true)
  addEventListener('pointerout',e=>{if(!e.relatedTarget){over=-1;queue()}},true)
- addEventListener('pointerdown',e=>{
+ let hold=0,press=null,ignoreTap=false
+ function context(key,x,y){
+  lastTap=null;ignoreTap=true
+  if(key>=0)tell('context',{id:key,x,y})
+ }
+ function stopHold(){clearTimeout(hold);press=null}
+ addEventListener('contextmenu',e=>{
   if(editing?.el.contains(e.target))return
+  e.preventDefault();e.stopImmediatePropagation();stopHold()
+  context(id(target(e.target)),e.clientX,e.clientY)
+ },true)
+ addEventListener('pointermove',e=>{
+  if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>7)stopHold()
+ },true)
+ addEventListener('pointerup',stopHold,true)
+ addEventListener('pointercancel',stopHold,true)
+ addEventListener('touchstart',e=>{if(e.touches.length>1){ignoreTap=true;stopHold()}},{capture:true,passive:true})
+ addEventListener('pointerdown',e=>{
+  stopHold()
+  ignoreTap=false
+  if(editing?.el.contains(e.target))return
+  if(e.pointerType==='touch'&&e.isPrimary){
+   const key=id(target(e.target)),x=e.clientX,y=e.clientY
+   press={x,y}
+   hold=setTimeout(()=>context(key,x,y),480)
+  }
   restoreText(false)
   if(e.pointerType==='mouse'||scriptsOff.has(e.target.tagName))e.preventDefault()
  },true)
  addEventListener('click',e=>{
   const el=target(e.target),key=id(el)
   e.preventDefault();e.stopImmediatePropagation()
-  if(editing?.el===el||tool==='pan')return
+  if(ignoreTap||editing?.el===el||tool==='pan')return
   const t=performance.now()
   tell('pick',{id:key,inline:tool==='text'||!!(lastTap&&lastTap.id===key&&t-lastTap.time<430)})
   lastTap={id:key,time:t}
  },true)
- for(const k of ['submit','dragstart','auxclick','contextmenu'])addEventListener(k,e=>{e.preventDefault();e.stopImmediatePropagation()},true)
+ for(const k of ['submit','dragstart','auxclick'])addEventListener(k,e=>{e.preventDefault();e.stopImmediatePropagation()},true)
  addEventListener('focusout',e=>{if(e.target===editing?.el)restoreText(false)},true)
  addEventListener('input',e=>{
   if(editing&&e.target===editing.el){tell('input',{id:editing.key,value:editing.el.innerText});queue()}
@@ -161,7 +186,13 @@ const bridge=String.raw`function(marker,keys){
    if(e.key==='Escape'||(e.key==='Enter'&&!e.shiftKey)){e.preventDefault();restoreText(e.key==='Escape')}
    return
   }
-  if(['Escape','Enter','d','D','l','h','t','v','f','z','Z'].includes(e.key)){
+  if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey){
+   const n=nodes.get(current)
+   if(n){const r=boxFor(n).getBoundingClientRect();e.preventDefault();context(current,r.left,r.bottom)}
+   return
+  }
+  const mod=e.metaKey||e.ctrlKey
+  if(['Escape','Enter','Backspace','Delete','F2'].includes(e.key)||/^[dlhtvfz]$/i.test(e.key)||mod&&['x','c','s','[',']'].includes(e.key.toLowerCase())){
    e.preventDefault();tell('key',{key:e.key,shift:e.shiftKey,mod:e.metaKey||e.ctrlKey})
   }
  },true)

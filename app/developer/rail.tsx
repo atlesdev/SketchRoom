@@ -1,5 +1,7 @@
+import {createPortal} from "react-dom"
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react"
-import {Check,ChevronDown,ChevronRight,ChevronsDownUp,ChevronsUpDown,Code2,Copy,Download,FileText,Hand,LockKeyhole,MousePointer2,Plus,Type} from "lucide-react"
+import {useLayerDrag} from "./layers"
+import {CircleHelp,Check,ChevronDown,ChevronRight,ChevronsDownUp,ChevronsUpDown,Code2,Copy,Download,FileText,Hand,LockKeyhole,MousePointer2,Plus,Type} from "lucide-react"
 import type {Item} from "@/lib/board"
 import {source} from "@/lib/player"
 import {IconBtn,Dialog,copyText} from "../shared"
@@ -22,6 +24,7 @@ function ChoosePreview({d,add}:{d:Developer,add:()=>void}){
 }
 function Tree({d,add}:{d:Developer,add:()=>void}){
  const list=useRef<HTMLDivElement>(null)
+ const drag=useLayerDrag(d,list)
  const hidden=new Set<number>()
  const rows=d.nodes.filter(n=>{
   if(hidden.has(n.parent)||d.collapsed.has(n.parent)){hidden.add(n.id);return false}
@@ -33,7 +36,7 @@ function Tree({d,add}:{d:Developer,add:()=>void}){
   if(!box||!el)return
   if(el.offsetTop<box.scrollTop)box.scrollTop=el.offsetTop
   if(el.offsetTop+el.offsetHeight>box.scrollTop+box.clientHeight)box.scrollTop=el.offsetTop+el.offsetHeight-box.clientHeight
- },[d.picked,d.active])
+ },[d.picked,d.active,d.doc])
  function fold(id:number){
   const next=new Set(d.collapsed)
   if(next.has(id))next.delete(id);else next.add(id)
@@ -47,11 +50,18 @@ function Tree({d,add}:{d:Developer,add:()=>void}){
   <div className="dev-layers" ref={list} role="group" aria-label="Layers" onPointerLeave={()=>d.send({kind:"hover",id:-1})}>
    {!d.base?<ChoosePreview d={d} add={add}/>:!rows.length?<p>No static layers. Open Preview to run the design.</p>:rows.map((n,i)=>{
     const expanded=!d.collapsed.has(n.id)
-    return <div className={"dev-row"+(d.picked===n.id?" active":"")} key={n.id} style={{"--level":Math.min(n.depth,7)} as React.CSSProperties}
+    const side=drag.drop?.to?.id===n.id?drag.drop.to.side:""
+    return <div className={"dev-row"+(d.picked===n.id?" active":"")+(side?" drop-"+side:"")+(drag.drop?.id===n.id?" dragging":"")} key={n.id} data-row={n.id}
+     onContextMenu={e=>{e.preventDefault();e.stopPropagation();drag.cancel();d.openMenu(n.id,e.clientX,e.clientY,true)}} style={{"--level":Math.min(n.depth,7)} as React.CSSProperties}
      onPointerEnter={()=>d.send({kind:"hover",id:n.id})}>
      {n.children.length?<button className="dev-twist" aria-expanded={expanded} aria-label={"Toggle "+n.name} onClick={()=>fold(n.id)}><ChevronRight/></button>:<i className="dev-twist"/>}
-     <button data-layer={n.id} aria-pressed={n.id===d.picked} title={n.name+" · "+n.tag} onClick={()=>d.select(n.id,true)}
+     <button data-layer={n.id} aria-pressed={n.id===d.picked} title={n.name+" · "+n.tag} onClick={e=>{if(!drag.suppress.current||e.detail===0)d.select(n.id,true);drag.suppress.current=false}}
+      onPointerDown={e=>drag.onPointerDown(e,n)} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp}
+      onPointerCancel={drag.cancel} onLostPointerCapture={drag.cancel}
       onKeyDown={e=>{
+       if(e.key==="ContextMenu"||e.key==="F10"&&e.shiftKey){
+        e.preventDefault();const b=e.currentTarget.getBoundingClientRect();d.openMenu(n.id,b.left,b.bottom,true);return
+       }
        let focus=-1
        if(e.key==="ArrowDown")focus=rows[i+1]?.id
        else if(e.key==="ArrowUp")focus=rows[i-1]?.id
@@ -63,23 +73,18 @@ function Tree({d,add}:{d:Developer,add:()=>void}){
        e.preventDefault();e.stopPropagation()
        if(focus>=0)list.current?.querySelector<HTMLButtonElement>('[data-layer="'+focus+'"]')?.focus()
       }}>
-      <LayerIcon n={n}/><span>{n.name}</span>{d.patches[n.id]&&<i className="dev-edited" aria-label="Edited"/>}
+      <i className="dev-drag-grip"><LayerIcon n={n}/></i><span>{n.name}</span>{d.patches[n.id]&&<i className="dev-edited" aria-label="Edited"/>}
      </button>
     </div>
    })}
   </div>
+  {drag.drop&&list.current?.closest('.workspace')&&createPortal(<div className="dev-drag-note" style={{left:drag.drop.x+12,top:drag.drop.y+14}}>
+   {drag.drop.to?.side==="inside"?"Inside "+d.nodes[drag.drop.to.id]?.name:d.nodes[drag.drop.id]?.name}
+  </div>,list.current.closest('.workspace')!)}
  </div>
 }
-export function ToolRail({d,children,add}:{d:Developer,children:ReactNode,add:()=>void}){
- const slide=useRef<{id:number,y:number}|null>(null),ignore=useRef(false)
- const [small,setSmall]=useState(false)
- useEffect(()=>{
-  const q=matchMedia("(max-width:749px)"),update=()=>setSmall(q.matches)
-  update();q.addEventListener("change",update)
-  return()=>q.removeEventListener("change",update)
- },[])
- const folded=small&&d.active&&!!d.node
- const off=!d.active||folded||d.preview
+export function ModeDock({d,help}:{d:Developer,help:()=>void}){
+ const slide=useRef<{id:number,x:number}|null>(null),ignore=useRef(false)
  const [squish,animate]=useState(false)
  const swipe=useRef(false)
  useEffect(()=>{
@@ -87,24 +92,39 @@ export function ToolRail({d,children,add}:{d:Developer,children:ReactNode,add:()
   animate(true);const n=setTimeout(()=>animate(false),430)
   return()=>clearTimeout(n)
  },[d.active])
- return <div ref={d.shell} className={"dev-rail floating"+(d.active?" expanded-rail":"")+(folded?" folded-rail":"")+(d.preview?" preview-rail":"")} data-menu="" role="toolbar" aria-label={d.active?"Developer tools":"Drawing tools"}>
-  <div className="dev-tool-list" inert={d.active}>{children}</div>
-  <div className="dev-tree-clip" inert={off}><Tree d={d} add={add}/></div>
-  <div className="dev-rail-footer">
+ return <div className="mode-dock">
    <div className={"dev-switch"+(squish?" moving":"")+(d.dirty?" has-draft":"")} role="group" aria-label="Editor mode"
-    onPointerDown={e=>{if(e.button===0){ignore.current=false;slide.current={id:e.pointerId,y:e.clientY}}}}
+    onPointerDown={e=>{if(e.button===0){(e.target as Element).closest('button')?.setPointerCapture(e.pointerId);ignore.current=false;slide.current={id:e.pointerId,x:e.clientX}}}}
     onPointerUp={e=>{
      const start=slide.current;slide.current=null
-     if(start&&start.id===e.pointerId&&Math.abs(e.clientY-start.y)>9){ignore.current=true;d.toggle(e.clientY>start.y)}
+     if(start&&start.id===e.pointerId&&Math.abs(e.clientX-start.x)>9){ignore.current=true;d.toggle(e.clientX>start.x)}
     }} onPointerCancel={()=>slide.current=null}
     onClickCapture={e=>{if(ignore.current&&e.detail!==0){e.preventDefault();e.stopPropagation()}ignore.current=false}}
-    onKeyDown={e=>{if(e.key==="ArrowUp"||e.key==="ArrowDown"){
-     e.preventDefault();const next=e.key==="ArrowDown";d.toggle(next);e.currentTarget.querySelectorAll("button")[+next].focus()
+    onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+     e.preventDefault();const next=e.key==="ArrowRight";d.toggle(next);e.currentTarget.querySelectorAll("button")[+next].focus()
     }}}>
     <i/>
     <button title="Sketch mode (D)" aria-label="Sketch mode" disabled={d.saving} aria-pressed={!d.active} onClick={()=>d.toggle(false)}><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 23C10 13 21 3 19 9S1 36 11 29 34 1 30 12 14 39 25 30Q33 22 36 26" stroke="currentColor" strokeWidth="4.3" fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
     <button title="Developer mode (D)" aria-label="Developer mode" aria-pressed={d.active} disabled={d.saving} onClick={()=>d.toggle(true)}><Code2/></button>
    </div>
+   <div className="floating mode-help">
+    <IconBtn label={d.active?"Developer help":"Whiteboard help"} onClick={()=>d.active?d.setPopup("help"):help()}><CircleHelp/></IconBtn>
+   </div>
+ </div>
+}
+export function ToolRail({d,children,add}:{d:Developer,children:ReactNode,add:()=>void}){
+ const [small,setSmall]=useState(false)
+ useEffect(()=>{
+  const q=matchMedia("(max-width:749px)"),update=()=>setSmall(q.matches)
+  update();q.addEventListener("change",update)
+  return()=>q.removeEventListener("change",update)
+ },[])
+ const folded=small&&d.active&&!!d.node&&!d.browse
+ const off=!d.active||folded||d.preview
+ return <div ref={d.shell} className={"dev-rail floating"+(d.active?" expanded-rail":"")+(folded?" folded-rail":"")+(d.preview?" preview-rail":"")} data-menu="" role="toolbar" aria-label={d.active?"Developer tools":"Drawing tools"}>
+  <div className="dev-tool-list" inert={d.active}>{children}</div>
+  <div className="dev-tree-clip" inert={off}><Tree d={d} add={add}/></div>
+  <div className="dev-rail-footer">
    <div className="dev-footer-clip" inert={off}>
     <div className="dev-tools">
      <IconBtn label="Select element (V)" disabled={!d.base} active={d.tool==="select"} onClick={()=>d.setTool("select")}><MousePointer2 fill="currentColor"/></IconBtn>
@@ -124,10 +144,11 @@ export function DeveloperDialog({d,add,edit}:Props){
   if(!d.popup)return
   const before=document.activeElement
   setCopied(false)
-  dialog.current?.querySelector<HTMLButtonElement>('.dev-modal-body button:not(:disabled)')?.focus()
+  if(d.popup==="rename")dialog.current?.querySelector("input")?.select()
+  else dialog.current?.querySelector<HTMLButtonElement>('.dev-modal-body button:not(:disabled)')?.focus()
   function key(e:KeyboardEvent){
    if(e.key!=="Tab")return
-   const list=dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),textarea')
+   const list=dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),textarea,input')
    if(!list?.length)return
    const first=list[0],last=list[list.length-1]
    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
@@ -138,11 +159,16 @@ export function DeveloperDialog({d,add,edit}:Props){
  },[d.popup])
  if(!d.popup)return null
  const close=()=>{if(!d.saving)d.resolve(false)}
- const title={chooser:"HTML previews",discard:"Discard changes?",help:"Developer mode",source:"Applied HTML",conflict:"Keep your draft",leave:"Unsaved HTML changes"}[d.popup]
+ const title={rename:"Rename layer",chooser:"HTML previews",discard:"Discard changes?",help:"Developer mode",source:"Applied HTML",conflict:"Keep your draft",leave:"Unsaved HTML changes"}[d.popup]
  return <div ref={dialog}><Dialog title={title} onClose={close} wide={d.popup==="source"}>
   <div className="dev-modal-body">
-   {d.popup==="chooser"?<ChoosePreview d={d} add={add}/>:d.popup==="help"?<>
+   {d.popup==="rename"?<form onSubmit={e=>{e.preventDefault();d.rename(String(new FormData(e.currentTarget).get("layer")))}}>
+    <input className="field" name="layer" defaultValue={d.node?.name} maxLength={80} required pattern={".*\\S.*"} aria-label="Layer name"/>
+    <div className="actions"><button type="button" className="secondary" onClick={close}>Cancel</button><button className="primary" type="submit">Rename</button></div>
+   </form>:d.popup==="chooser"?<ChoosePreview d={d} add={add}/>:d.popup==="help"?<>
     <p>Choose a layer or tap an element. Double-click text to write on the preview. Drag a blue handle to resize in place, or use Layout for exact values.</p>
+    <p>Right-click or hold a layer to copy, cut, paste, duplicate, rename, move or delete it. Drag by its icon in Layers. Drop on a line to reorder or on a highlighted group to move inside.</p>
+    <p>Pinch over the design or canvas to zoom. The top-left menu switches between light and dark.</p>
     <p>Preview runs the draft. Apply updates the original HTML and its download. Switching back to Sketch keeps your draft until this tab closes.</p>
     <small>D switches modes · L opens Layers · V selects · H pans · T edits text · F fits the preview · Esc goes back</small>
     <div className="actions"><button className="primary" onClick={close}>Done</button></div>

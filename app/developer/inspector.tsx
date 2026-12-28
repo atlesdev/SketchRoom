@@ -163,7 +163,7 @@ export function Inspector({d}:{d:Developer}){
  const [picker,setPicker]=useState<Picker>()
  const [leaving,leave]=useState(false),prev=useRef<ReactNode>(null)
  const scroll=useRef<HTMLDivElement>(null),path=useRef<HTMLDivElement>(null)
- const n=d.node
+ const n=d.browse?undefined:d.node
  useLayoutEffect(()=>{
   if(scroll.current)scroll.current.scrollTop=0
   if(path.current)path.current.scrollLeft=path.current.scrollWidth
@@ -194,7 +194,7 @@ export function Inspector({d}:{d:Developer}){
    <div className="dev-kind"><span><LayerIcon n={n}/></span><b aria-live="polite" title={n.name}>{n.name}</b>
     <IconBtn label="Show layers" onClick={d.focusLayers}><Layers/></IconBtn>
     <IconBtn label="Reset element" disabled={!d.patches[n.id]} onClick={()=>d.modify(n.id,{},undefined,false,true)}><RotateCcw/></IconBtn>
-    <IconBtn label="Close inspector" onClick={()=>{d.select(-1);d.shell.current?.querySelector<HTMLButtonElement>('[aria-label="Developer mode"]')?.focus()}}><X/></IconBtn>
+    <IconBtn label="Close inspector" onClick={()=>{d.select(-1);d.shell.current?.parentElement?.querySelector<HTMLButtonElement>('[aria-label="Developer mode"]')?.focus()}}><X/></IconBtn>
    </div>
    <div ref={path} className="dev-crumbs">{trail.map(t=>t===n?<span key={t.id}>{t.name}</span>:<button key={t.id} onClick={()=>d.select(t.id,true)}>{t.name}<ChevronRight size={12}/></button>)}</div>
    {n.run===undefined&&<div className={"dev-tabs "+d.tab}><button aria-pressed={d.tab==="style"} onClick={()=>d.setTab("style")}><SlidersHorizontal/>Style</button><button aria-pressed={d.tab==="layout"} onClick={()=>d.setTab("layout")}><LayoutPanelTop/>Layout</button></div>}

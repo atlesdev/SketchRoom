@@ -2,16 +2,18 @@ import {useEffect,useMemo,useRef,useState} from "react"
 import {beside,uid,validItem,type Item} from "@/lib/board"
 import {source} from "@/lib/player"
 import type {useRoom} from "@/lib/room"
-import {indexSource,inlineStyle,patchSource,verifySource,type Doc,type Patches} from "@/lib/developer/source"
+import {copyLayer,editTree,movable,reorderTarget,type Destination,type TreeAction,type Reorder,indexSource,inlineStyle,patchSource,verifySource,type Doc,type Patches} from "@/lib/developer/source"
 import type {Metrics,Rect} from "@/lib/developer/frame"
 import {download} from "../shared"
 
 type Room=ReturnType<typeof useRoom>
 type Session={base:Item,board:string,doc:Doc}
 export type Mode="select"|"pan"|"text"
-type Popup="discard"|"source"|"leave"|"help"|"conflict"|"chooser"|""
+type Popup="rename"|"discard"|"source"|"leave"|"help"|"conflict"|"chooser"|""
 type Args={room:Room;notify:(s:string)=>void;enter:()=>void;selected?:Item}
-type Trail={past:Patches[];future:Patches[];now:Patches;gesture?:Patches}
+type Snapshot={doc:Doc;now:Patches;picked:number;collapsed:Set<number>}
+type Trail={past:Snapshot[];future:Snapshot[];now:Patches;gesture?:Patches}
+export type LayerCommand=Reorder|"cut"|"copy"|"paste"|"inside"|"duplicate"|"delete"|"rename"
 const empty=():Trail=>({past:[],future:[],now:{}})
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b)
 
@@ -23,6 +25,8 @@ export function useDeveloper({room,notify,enter,selected}:Args){
  const [tab,setTab]=useState<"style"|"layout">("style"),[saving,setSaving]=useState(false)
  const [ready,setReady]=useState(false),[noMarkup,setNoMarkup]=useState(false),[typing,setTyping]=useState(false)
  const [collapsed,setCollapsed]=useState<Set<number>>(new Set())
+ const [menu,setMenu]=useState<{x:number;y:number;id:number}>()
+ const [clipboard,setClipboard]=useState(""),[browse,setBrowse]=useState(false)
  const [fitKey,fit]=useState(0)
  const [last,setLast]=useState(-1),[historyKey,tick]=useState(0)
  const history=useRef<Trail>(empty()),channel=useRef<MessagePort|null>(null),after=useRef<((ok:boolean)=>void)|null>(null)
@@ -32,7 +36,9 @@ export function useDeveloper({room,notify,enter,selected}:Args){
  const previews=items.filter(i=>i.kind==="html")
  const base=session?.base,doc=session?.doc,nodes=doc?.nodes||[]
  const item=previews.find(i=>i.id===base?.id)
- const dirty=Object.keys(patches).length>0
+ const structureChanged=!!doc&&doc.html!==source(base?.html)
+ const changed=()=>structureChanged||Object.keys(history.current.now).length>0
+ const dirty=structureChanged||Object.keys(patches).length>0
  const conflict=!!session&&(!item||session.board!==board||item.locked||!room.localMove(session.base,item))
  const draft=useMemo(()=>doc?patchSource(doc,patches):"",[doc,patches])
  const sizeError=!!(base&&dirty&&!validItem({...item||base,html:draft}))
@@ -45,6 +51,79 @@ export function useDeveloper({room,notify,enter,selected}:Args){
  function clearHistory(){
   history.current=empty();setPatches(history.current.now);tick(n=>n+1)
  }
+ function snapshot(now=history.current.now):Snapshot{
+  return {doc:doc!,now,picked,collapsed}
+ }
+ function rememberEdit(s:Snapshot){
+  const h=history.current
+  h.past.push(s);if(h.past.length>100)h.past.shift()
+  h.future=[];tick(n=>n+1)
+ }
+ function restore(s:Snapshot){
+  if(!session)return
+  if(s.doc!==doc){
+   closeChannel()
+   setSession({...session,doc:s.doc})
+   setPicked(s.picked);setLast(s.picked);setCollapsed(s.collapsed);setNoMarkup(false)
+   savedSelection.current=s.picked
+  }
+  publish(s.now);setMenu(undefined)
+ }
+ function changeTree(id:number,action:TreeAction){
+  if(!session||!doc||!active||preview||saving||live.current)return false
+  finish()
+  try{
+   const result=editTree(doc,history.current.now,id,action)
+   if(!result)return false
+   const {mapping,picked:at}=result
+   const folded=new Set<number>()
+   for(const row of collapsed){const key=mapping.get(row);if(key!==undefined)folded.add(key)}
+   for(let p=result.doc.nodes[at]?.parent;p>=0;p=result.doc.nodes[p].parent)folded.delete(p)
+   rememberEdit(snapshot())
+   restore({doc:result.doc,picked:at,now:result.patches,collapsed:folded})
+   return true
+  }catch(err){notify((err as Error).message);return false}
+ }
+ function openMenu(id:number,x:number,y:number,tree=false){
+  if(!active||!nodes[id]||preview||saving||popup)return
+  select(id)
+  setBrowse(tree&&matchMedia("(max-width:749px)").matches)
+  setMenu({id,x,y})
+ }
+ function command(which:LayerCommand,id=picked){
+  setMenu(undefined)
+  if(!active||!doc||saving||preview||popup||live.current)return
+  const n=nodes[id]
+  if(!n&&which!=="paste")return
+  if(which==="rename"){select(id);setPopup("rename");return}
+  if(which==="paste"||which==="inside"){
+   if(!clipboard){notify("Copy or cut a layer first.");return}
+   const target=n||nodes.find(x=>x.tag==="body")||nodes.filter(x=>x.parent===-1).at(-1)
+   if(!target)return
+   const inside=which==="inside"||target.tag==="body"
+   changeTree(id,{kind:"insert",html:clipboard,to:{id:target.id,side:inside?"inside":"after"}})
+   return
+  }
+  if(!movable(n))return
+  if(which==="copy"||which==="cut"||which==="duplicate"){
+   const html=copyLayer(doc,history.current.now,id)
+   if(which==="duplicate"){changeTree(id,{kind:"insert",to:{id,side:"after"},html});return}
+   if(which==="cut"&&!changeTree(id,{kind:"remove"}))return
+   setClipboard(html);notify(which==="cut"?"Layer cut":"Layer copied")
+   return
+  }
+  if(which==="delete"){changeTree(id,{kind:"remove"});return}
+  const to=reorderTarget(doc,n,which)
+  if(to)changeTree(id,{kind:"move",to})
+ }
+ function moveLayer(id:number,to:Destination){
+  setBrowse(matchMedia("(max-width:749px)").matches)
+  changeTree(id,{kind:"move",to})
+ }
+ function rename(name:string){
+  setPopup("")
+  if(node&&name.trim())changeTree(picked,{kind:"rename",name})
+ }
  function begin(){history.current.gesture??=history.current.now}
  function finish(cancel=false){
   const t=history.current,s=t.gesture
@@ -52,8 +131,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
   delete t.gesture
   if(cancel)publish(s)
   else if(!equal(s,t.now)){
-   t.past.push(s);if(t.past.length>100)t.past.shift()
-   t.future=[];tick(n=>n+1)
+   rememberEdit(snapshot(s))
   }
  }
  function modify(id:number,styles:Record<string,string|undefined>={},text?:string,group=false,reset=false){
@@ -83,7 +161,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
   if(!group)finish()
  }
  function select(id:number,reveal=false,inline=false){
-  finish();setHover(undefined)
+  finish();setMenu(undefined);setBrowse(false);setHover(undefined)
   if(!nodes[id]){
    setPicked(-1);setMetrics(undefined);send({kind:"select",id:-1});setTab("style");return
   }
@@ -105,7 +183,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
   }
  }
  function load(i?:Item,keep=-1){
-  closeChannel();clearHistory();setPreview(false);setNoMarkup(false)
+  setMenu(undefined);setBrowse(false);closeChannel();clearHistory();setPreview(false);setNoMarkup(false)
   setPopup("");setTool("select");setCollapsed(new Set());setTab("style")
   setPicked(keep);setLast(keep);savedSelection.current=keep
   if(!i||i.locked||!board){setSession(undefined);return}
@@ -115,9 +193,9 @@ export function useDeveloper({room,notify,enter,selected}:Args){
  function leave(){
   if(live.current)return
   send({kind:"finish"});finish();closeChannel()
-  setActive(false);setPreview(false);setPopup("")
+  setMenu(undefined);setActive(false);setPreview(false);setPopup("")
   if(base)returning.current=picked>=0?{item:base,at:picked}:null
-  if(!Object.keys(history.current.now).length){
+  if(!changed()){
    // Hold the outgoing layer names during the reverse crossfade.
    clearHistory();setPicked(-1)
   }
@@ -146,7 +224,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
   else leave()
  }
  function test(on:boolean){
-  finish();closeChannel();setPreview(on);setTool("select")
+  setMenu(undefined);setBrowse(false);finish();closeChannel();setPreview(on);setTool("select")
   if(on){savedSelection.current=picked;setPicked(-1)}
   else setPicked(matchMedia("(max-width:749px)").matches?-1:savedSelection.current)
  }
@@ -154,8 +232,8 @@ export function useDeveloper({room,notify,enter,selected}:Args){
   if(saving||typing||preview)return
   finish()
   const h=history.current,from=back?h.past:h.future,to=back?h.future:h.past
-  if(from.length){to.push(h.now);publish(from.pop()!);return}
-  if(Object.keys(h.now).length||!base)return
+  if(from.length){to.push(snapshot());restore(from.pop()!);return}
+  if(changed()||!base)return
   const rows=room.peekHistory(back)
   const target=rows?.find(i=>i.id===base.id)
   if(!target||target.html===item?.html)return
@@ -169,7 +247,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
   return !dirty&&!!next&&next.html!==item?.html
  }
  function guard():Promise<boolean>{
-  if(!Object.keys(history.current.now).length)return Promise.resolve(true)
+  if(!changed())return Promise.resolve(true)
   return new Promise(resolve=>{after.current?.(false);after.current=resolve;setPopup("leave")})
  }
  function resolve(ok=false){const cb=after.current;after.current=null;setPopup("");cb?.(ok)}
@@ -183,7 +261,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
  async function apply(copy=false){
   if(!session||live.current||sizeError)return
   finish()
-  if(!Object.keys(history.current.now).length)return
+  if(!changed())return
   live.current=true;setSaving(true)
   try{
    const result=verifySource(session.doc,history.current.now)
@@ -219,7 +297,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
  useEffect(()=>{
   if(ref.current!==board){
    if(session&&dirty)exportCode(true)
-   ref.current=board;returning.current=null;load();setActive(false);resolve(false)
+   setClipboard("");ref.current=board;returning.current=null;load();setActive(false);resolve(false)
   }
  },[board])
  useEffect(()=>{
@@ -241,6 +319,15 @@ export function useDeveloper({room,notify,enter,selected}:Args){
   const k=key.toLowerCase()
   if(popup){if(k==="escape"&&!saving)resolve();return}
   if(saving)return
+  if(menu&&k==="escape"){setMenu(undefined);return}
+  if(!preview&&!typing){
+   if(mod&&["x","c","v","d"].includes(k)){
+    command(k==="x"?"cut":k==="c"?"copy":k==="d"?"duplicate":shift?"inside":"paste");return
+   }
+   if(!mod&&(k==="delete"||k==="backspace")){command("delete");return}
+   if(k==="f2"){command("rename");return}
+   if(mod&&(k==="["||k==="]")){command(k==="["?shift?"bottom":"down":shift?"top":"up");return}
+  }
   if(mod&&k==="z"){undo(!shift);return}
   if(mod&&k==="s"){if(!conflict)void apply();return}
   if(mod)return
@@ -267,7 +354,7 @@ export function useDeveloper({room,notify,enter,selected}:Args){
    button?.focus()
   })
  }
- return {active,preview,session,base,doc,nodes,node,item,previews,dirty,conflict,sizeError,draft,patches,picked,metrics,hover,tool,tab,saving,ready,noMarkup,typing,last,collapsed,historyKey,fitKey,
+ return {menu,setMenu,openMenu,command,rename,moveLayer,browse,hasClipboard:!!clipboard,active,preview,session,base,doc,nodes,node,item,previews,dirty,conflict,sizeError,draft,patches,picked,metrics,hover,tool,tab,saving,ready,noMarkup,typing,last,collapsed,historyKey,fitKey,
  popup,after,history,channel,shell,setTool,setPopup,setTab,setMetrics,setHover,setCollapsed,setReady,setNoMarkup,setTyping,
  send,begin,finish,modify,select,load,leave,open,toggle,test,undo,canHistory,guard,resolve,discard,apply,exportCode,shortcut,focusLayers}
 }

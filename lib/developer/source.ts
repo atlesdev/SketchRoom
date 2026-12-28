@@ -1,9 +1,10 @@
-import {parse, type DefaultTreeAdapterTypes as Tree} from "parse5"
+import {parse,parseFragment, type DefaultTreeAdapterTypes as Tree} from "parse5"
 
 
 type Span={startOffset:number,endOffset:number}
 export type Layer={
  id:number;parent:number;depth:number;tag:string;name:string;children:number[]
+ range:Span;contentEnd?:number;nameRange?:Span
  at:number;style:string;styleRange?:Span;text?:string;textRange?:Span;run?:number
 }
 export type Doc={html:string;nodes:Layer[];omit:Span[];scripted:boolean}
@@ -37,7 +38,8 @@ export function indexSource(html:string):Doc{
    const at=loc.startOffset+1+tag.length
    if(html.slice(loc.startOffset+1,at).toLowerCase()!==tag)return
    const name=attr("data-kind")||attr("aria-label")||attr("id")||attr("alt")||attr("class").split(/\s+/).find(v=>/^[a-z][\w-]{1,28}$/i.test(v))||tags[tag]||tag
-   const node:Layer={id:nodes.length,tag,name:label(name)||tag,parent,depth,children:[],style:attr("style"),styleRange:loc.attrs?.style,at}
+   const node:Layer={id:nodes.length,tag,name:attr("data-sketchroom-name")||label(name)||tag,parent,depth,children:[],style:attr("style"),styleRange:loc.attrs?.style,at,
+    range:{startOffset:loc.startOffset,endOffset:loc.endOffset},contentEnd:loc.endTag?.startOffset??(tag==="body"?loc.endOffset:undefined),nameRange:loc.attrs?.["data-sketchroom-name"]}
    next=add(node)
    depth++
    const unique=e.childNodes.length===1&&isText(e.childNodes[0])?e.childNodes[0]:null
@@ -52,7 +54,7 @@ export function indexSource(html:string):Doc{
   e.childNodes.forEach((n,run)=>{
    if("tagName" in n)visit(n,next,depth,descendantsHidden)
    else if(!descendantsHidden&&next>=0&&nodes[next].text===undefined&&isText(n)&&n.value.trim()&&n.sourceCodeLocation){
-    add({id:nodes.length,tag:"#text",name:n.value.trim().slice(0,48),parent:next,depth,children:[],style:"",at:-1,run,text:n.value,textRange:n.sourceCodeLocation})
+    add({id:nodes.length,tag:"#text",name:n.value.trim().slice(0,48),parent:next,depth,children:[],style:"",at:-1,run,range:n.sourceCodeLocation,text:n.value,textRange:n.sourceCodeLocation})
    }
   })
  }
@@ -122,11 +124,12 @@ export function inlineStyle(n:Layer,css:Record<string,string>){
  }
  return [untouched,...additions].filter(Boolean).join("; ")
 }
-export function patchSource(m:Doc,patches:Patches){
+export function patchSource(m:Doc,patches:Patches,within?:Span){
  const cuts:Cut[]=[]
  for(const [id,edit] of Object.entries(patches)){
   const n=m.nodes[Number(id)]
   if(!n)throw Error("Layer changed. Reopen the preview.")
+  if(within&&(n.range.startOffset<within.startOffset||n.range.endOffset>within.endOffset))continue
   if(edit.css&&Object.keys(edit.css).length){
    const attr='style="'+esc(inlineStyle(n,edit.css)).replaceAll('"',"&quot;")+'"'
    const r=n.styleRange
@@ -137,6 +140,10 @@ export function patchSource(m:Doc,patches:Patches){
    if(!r)throw Error("Choose a text layer.")
    cuts.push([r.startOffset,r.endOffset,esc(edit.text)])
   }
+ }
+ if(within){
+  const {startOffset:start,endOffset:end}=within
+  return splice(m.html.slice(start,end),cuts.map(([a,b,s])=>[a-start,b-start,s]))
  }
  return splice(m.html,cuts)
 }
@@ -149,4 +156,175 @@ export function verifySource(m:Doc,patches:Patches){
   if(edit?.css&&inlineStyle(n,edit.css)!==next[i].style)throw Error("Could not preserve this inline style.")
  })
  return html
+}
+
+// Structural operations splice the author's source, never the instrumented iframe.
+// Re-index after each operation so subsequent patches still belong to the same nodes.
+export type DropSide="before"|"inside"|"after"
+export type Destination={id:number;side:DropSide}
+export type Reorder="top"|"up"|"down"|"bottom"
+export type TreeAction={kind:"remove"}|{kind:"rename";name:string}|{kind:"move";to:Destination}|{kind:"insert";to:Destination;html:string}
+const quoted=(s:string)=>esc(s).replaceAll('"',"&quot;")
+const restricted=new Set("img input area source base link br col hr meta param wbr track iframe object embed picture canvas video audio select textarea svg math".split(" "))
+export const movable=(n?:Layer)=>!!n&&n.tag!=="body"
+export const acceptsChildren=(n?:Layer)=>!!n&&n.contentEnd!==undefined&&!restricted.has(n.tag)
+export function siblings(doc:Doc,n:Layer){
+ return doc.nodes[n.parent]?.children??doc.nodes.filter(x=>x.parent===-1).map(x=>x.id)
+}
+export function reorderTarget(doc:Doc,n:Layer,how:Reorder):Destination|undefined{
+ const list=siblings(doc,n),pos=list.indexOf(n.id)
+ const i=how==="top"?0:how==="bottom"?list.length-1:pos+(how==="up"?-1:1)
+ if(!movable(n)||i===pos||list[i]===undefined)return
+ return {id:list[i],side:i<pos?"before":"after"}
+}
+export function canDrop(doc:Doc,from:number,to:Destination){
+ const n=doc.nodes[from],dest=doc.nodes[to.id]
+ if(!dest||!movable(n)||from===to.id)return false
+ if(to.side==="inside"?!acceptsChildren(dest):!movable(dest))return false
+ for(let p=dest.parent;p>=0;p=doc.nodes[p].parent)if(p===from)return false
+ return true
+}
+export function copyLayer(doc:Doc,patches:Patches,id:number){
+ const n=doc.nodes[id]
+ if(!movable(n))throw Error("Choose a layer inside the page.")
+ const html=patchSource(doc,patches,n.range)
+ return n.run===undefined?html:"<span>"+html+"</span>"
+}
+
+// Preserve existing IDs on cut/paste. Only remap collisions in a copied subtree,
+// including form labels, ARIA relationships and SVG paint references.
+function uniqueCopy(html:string,source:string){
+ type Attr={name:string,value:string,range:Span}
+ function attributes(s:string,whole=false){
+  const out:Attr[]=[]
+  function scan(nodes:Tree.ChildNode[]){
+   for(const el of nodes)if("tagName" in el){
+    for(const a of el.attrs){
+     const name=a.prefix?a.prefix+":"+a.name:a.name
+     const range=el.sourceCodeLocation?.attrs?.[name.toLowerCase()]
+     if(range)out.push({name,value:a.value,range})
+    }
+    scan(el.childNodes)
+   }
+  }
+  if(whole)scan(parse(s,{sourceCodeLocationInfo:true}).childNodes)
+  else scan(parseFragment(s,{sourceCodeLocationInfo:true}).childNodes)
+  return out
+ }
+ const attrs=attributes(html)
+ if(!attrs.some(a=>a.name==="id"))return html
+ const taken=new Set(attributes(source,true).filter(a=>a.name==="id").map(a=>a.value))
+ const rename=new Map<string,string>()
+ for(const {name,value} of attrs){
+  if(name!=="id"||!value||!taken.has(value))continue
+  let fresh=value+"-copy",i=2
+  while(taken.has(fresh)||attrs.some(a=>a.name==="id"&&a.value===fresh))fresh=value+"-copy-"+i++
+  taken.add(fresh);rename.set(value,fresh)
+ }
+ const cuts:Cut[]=[]
+ for(const {name,value,range} of attrs){
+  let updated=value
+  if(/^(id|for|list|form|headers|aria-(labelledby|describedby|controls|owns|activedescendant|details|errormessage|flowto))$/.test(name))
+   updated=value.replace(/\S+/g,key=>rename.get(key)??key)
+  else if((name==="href"||name==="xlink:href")&&value[0]==="#"&&rename.has(value.slice(1)))
+   updated="#"+rename.get(value.slice(1))
+  else if(/^(style|fill|stroke|clip-path|filter|mask|marker-start|marker-mid|marker-end)$/.test(name))
+   updated=value.replace(/url\(\s*(["']?)#([^"')\s]+)\1\s*\)/gi,(match,q,k)=>rename.has(k)?"url("+q+"#"+rename.get(k)+q+")":match)
+  if(value!==updated)cuts.push([range.startOffset,range.endOffset,name+'="'+quoted(updated)+'"'])
+ }
+ return splice(html,cuts)
+}
+
+export function editTree(doc:Doc,patches:Patches,id:number,action:TreeAction){
+ const n=doc.nodes[id],out=action.kind==="remove"||action.kind==="move",moving=action.kind==="move"
+ const dest="to" in action?doc.nodes[action.to.id]:undefined
+ if(action.kind!=="insert"&&!n||out&&!movable(n))throw Error("Choose a layer inside the page.")
+ const invalid=()=>Error("That placement would change the HTML structure. Try another parent or position.")
+ if(moving&&!canDrop(doc,id,action.to))throw invalid()
+ const raw=doc.html
+ let start=0,end=0,replacement="",insert=-1,part="",parent=-1
+ if(out){
+  start=n.range.startOffset;end=n.range.endOffset
+  if(end<=start)throw invalid()
+  // A document with an implicit body still needs a paste target after its
+  // final visible root was cut, even when scripts and styles remain.
+  if(!moving&&n.parent<0&&doc.nodes.every(row=>row.parent>=0||row===n))replacement="<body></body>"
+  // Keep neighboring mixed-text runs independently selectable after a removal.
+  const list=siblings(doc,n),i=list.indexOf(id)
+  if(doc.nodes[list[i-1]]?.run!==undefined&&doc.nodes[list[i+1]]?.run!==undefined)replacement="<!---->"
+ }else if(action.kind==="rename"){
+  const name=action.name.trim().slice(0,80)
+  if(!name||name===n.name)return
+  if(n.run!==undefined){
+   start=n.range.startOffset;end=n.range.endOffset
+   replacement='<span data-sketchroom-name="'+quoted(name)+'">'+raw.slice(start,end)+'</span>'
+  }else{
+   start=n.nameRange?.startOffset??n.at;end=n.nameRange?.endOffset??start
+   replacement=(n.nameRange?"":" ")+'data-sketchroom-name="'+quoted(name)+'"'
+  }
+ }
+ const delta=replacement.length-(end-start)
+ const without=raw.slice(0,start)+replacement+raw.slice(end)
+ const shifted=(p:number)=>p>=end?p+delta:p
+ if("to" in action){
+  const side=action.to.side
+  if(!dest||side==="inside"&&!acceptsChildren(dest)||side!=="inside"&&!movable(dest))throw invalid()
+  parent=side==="inside"?dest.id:dest.parent
+  const place=side==="inside"?dest.contentEnd!:side==="before"?dest.range.startOffset:dest.range.endOffset
+  if(moving&&(place===start||place===end)&&parent===n.parent)return
+  if(moving&&place>start&&place<end)throw invalid()
+  insert=shifted(place)
+  part=moving?raw.slice(start,end):uniqueCopy(action.html,without)
+  if(moving&&n.run!==undefined)part="<span>"+part+"</span>"
+ }
+ const result=insert<0?without:without.slice(0,insert)+part+without.slice(insert)
+ if(raw===result)return
+ if(result.length>350000)throw Error("That copy is too large for one preview.")
+ const next=indexSource(result||"<body></body>"),byStart=new Map(next.nodes.map(node=>[node.range.startOffset,node]))
+ const mapping=new Map<number,number>(),edits:Patches={}
+ let selection=-1
+ const inserted=byStart.get(insert)
+ // For each untouched source offset, account for the removal and the insertion.
+ for(const node of doc.nodes){
+  let at=node.range.startOffset
+  if(out&&at>=start&&at<end){
+   if(!moving)continue
+   at=insert+at-start
+  }else if(!(node===n&&action.kind==="rename"&&n.run!==undefined)){
+   at=shifted(at)
+   if(insert>=0&&at>=insert)at+=part.length
+  }
+  const match=byStart.get(at)
+  const wrapped=node===n&&n.run!==undefined&&(moving||action.kind==="rename")
+  // The only text of a formerly mixed element becomes its parent's own text.
+  if(!match&&node.run!==undefined){
+   const p=next.nodes[mapping.get(node.parent)??-1]
+   if(p?.textRange?.startOffset===at){mapping.set(node.id,p.id);continue}
+  }
+  if(!match||match.tag!==(wrapped?"span":node.tag))throw invalid()
+  mapping.set(node.id,match.id)
+ }
+ for(const [old,key] of mapping){
+  const before=doc.nodes[old],after=next.nodes[key]
+  if(before.run===undefined&&!(moving&&old===id)&&after.parent!==(mapping.get(before.parent)??-1))throw invalid()
+  const patch=patches[old]
+  if(patch){
+   if(patch.text!==undefined&&!after.textRange){
+    const run=after.children.map(i=>next.nodes[i]).find(c=>c.run!==undefined)
+    if(!run)throw invalid()
+    edits[run.id]={text:patch.text}
+    if(patch.css)edits[key]={css:patch.css}
+   }else edits[key]={...edits[key],...patch}
+  }
+ }
+ if("to" in action){
+  if(!inserted||inserted.parent!==(mapping.get(parent)??-1))throw invalid()
+  selection=inserted.id
+ }else if(action.kind==="rename")selection=mapping.get(id)??-1
+ else{
+  const list=siblings(doc,n),pos=list.indexOf(id)
+  selection=mapping.get(list[pos+1]??list[pos-1]??n.parent)??-1
+ }
+ verifySource(next,edits)
+ return {doc:next,patches:edits,picked:selection,mapping}
 }

@@ -1,13 +1,14 @@
 "use client"
 import {useDeveloper} from "./developer/session"
-import {ToolRail,DeveloperDialog} from "./developer/rail"
+import {LayerMenu} from "./developer/layers"
+import {ToolRail,ModeDock,DeveloperDialog} from "./developer/rail"
 import {DeveloperCanvas} from "./developer/canvas"
 import {flushSync} from "react-dom"
 import {BoardButton,BoardMenu,type BoardTarget} from "./board-menu"
 import {DrawingTools} from "./drawing-tools"
 import {InlineEditor,letterColor} from "./inline-editor"
 import {useEffect,useRef,useState} from "react"
-import {LockKeyhole,LockKeyholeOpen,PaintBucket,QrCode,MousePointer2,Hand,Pencil,Eraser,ArrowUpRight,Type,StickyNote,ImagePlus,Code2,PanelRightOpen,Scan,CloudCheck,CloudOff,Plus,Minus,Maximize,Redo2,Undo2,Download,Moon,Sun,CircleHelp,Trash2,Copy,PenLine,MoreHorizontal,ChevronDown,Check,X,Link2,MessageCircle,Send,Expand,Upload,FileCode2,Sparkles,FileImage,Image as Picture,Move,SquarePen,NotebookPen,Clipboard,CopyCheck,FileDown,ExternalLink,Play,RefreshCcw,LoaderCircle,LayoutGrid,FilePlus2,Palette,Grid2x2,Monitor,PenTool,FolderOpen,SunMedium,PanelRightClose} from "lucide-react"
+import {LockKeyhole,LockKeyholeOpen,PaintBucket,QrCode,MousePointer2,Hand,Pencil,Eraser,ArrowUpRight,Type,StickyNote,ImagePlus,Code2,PanelRightOpen,Scan,CloudCheck,CloudOff,Plus,Minus,Maximize,Redo2,Undo2,Download,Moon,Sun,CircleHelp,Trash2,Copy,PenLine,MoreHorizontal,ChevronDown,Check,X,Link2,MessageCircle,Send,Expand,Upload,FileCode2,Sparkles,FileImage,Image as Picture,Move,SquarePen,NotebookPen,Clipboard,CopyCheck,FileDown,ExternalLink,Play,RefreshCcw,LoaderCircle,LayoutGrid,FilePlus2,Palette,Grid2x2,Monitor,PenTool,FolderOpen,PanelRightClose} from "lucide-react"
 import {bounds,clamp,canFill,uid,type Item,type Fill,type Point,type Box} from "@/lib/board"
 import {hit,swatch,assetURL,blue,shade,snapshot} from "@/lib/paint"
 import {useRoom,storeAsset,remember,recalled} from "@/lib/room"
@@ -284,7 +285,7 @@ export default function Page(){
      if(dev.active){
        if(e.target instanceof HTMLElement&&e.target.closest("input,textarea,select,[contenteditable],[data-paint]"))return
        if(e.key==="Enter"&&e.target instanceof Element&&e.target.closest("button"))return
-       if((e.metaKey||e.ctrlKey)&&["s","z"].includes(e.key.toLowerCase()))e.preventDefault()
+       if((e.metaKey||e.ctrlKey)&&["s","z","d","c","x","v","[","]"].includes(e.key.toLowerCase())||["Delete","Backspace","F2"].includes(e.key))e.preventDefault()
        dev.shortcut(e.key,e.shiftKey,e.metaKey||e.ctrlKey);return
      }
      if(boardTarget)return
@@ -343,7 +344,7 @@ export default function Page(){
    <div className="weights">{(highlighting?[12,18,24,36]:[1.75,3.5,6.5,10]).map(n=><button key={n} aria-label={"Stroke "+n} className={stage.weight===n?"current":""} onClick={()=>stage.setWeight(n)}><span style={{height:highlighting?n*.65:n,width:highlighting?7:n,borderRadius:highlighting?2:undefined,transform:highlighting?"rotate(32deg)":undefined,background:tint}}/></button>)}</div>
    <hr/><button onClick={()=>setMenu("customPen")}><Palette/>Custom color</button><label className="switchrow">Pencil-only ink<input type="checkbox" checked={stage.penOnly} onChange={e=>stage.onlyPen(e.target.checked)}/></label>
  </div>
- return <main className={"app "+(dark?"dark ":"")+(chatVisible?"chat-open ":"")+(dev.active?"in-developer ":"")+(dev.preview?"testing-preview ":"")+(dev.node?"inspecting ":"")}>
+ return <main className={"app "+(dark?"dark ":"")+(chatVisible?"chat-open ":"")+(dev.active?"in-developer ":"")+(dev.preview?"testing-preview ":"")+(dev.node&&!dev.browse?"inspecting ":"")}>
    <input type="file" hidden ref={file} accept="image/jpeg,image/png,image/webp,image/gif,.html,.htm" onChange={e=>{const f=e.target.files?.[0];if(f)handleFile(f);e.target.value=""}}/>
    <section className="workspace" aria-label="Sketchroom whiteboard">
     <div className="paperbase" style={{background:bg?.fill?swatch(bg.fill,size.w,size.h):undefined}}/>
@@ -357,7 +358,7 @@ export default function Page(){
         const live=!dev.active&&!parked&&!draft&&!i.locked&&tool==="select"&&!stage.space&&!working.current&&(stage.active===i.id||(!(typeof window!=="undefined"&&window.matchMedia("(pointer:coarse)").matches)&&(!selected.length||selected.includes(i.id))))
         return <div key={i.id} className={"htmlobj "+(i.html==="@afterglow"?"player ":"")+(i.locked?"locked ":"")+(selected.includes(i.id)?"marked":"")} style={{...mapBox(i,view),pointerEvents:live?"auto":"none"}}>
           <div className="iframebox" style={{width:i.w,height:i.h,transform:"scale("+view.z+")"}}>
-            <HTMLFrame item={i} live={live}/>
+            <HTMLFrame item={i} live={live} navigation={stage.navigation}/>
             {parked&&<div className="dev-parked"><iframe title="Draft reference" inert tabIndex={-1} sandbox="" referrerPolicy="no-referrer" srcDoc={sandboxHTML(dev.draft)}/></div>}
           </div>
           {!i.locked&&tool==="select"&&<div className="over-menu floating" onPointerDown={e=>e.stopPropagation()}>
@@ -471,10 +472,8 @@ export default function Page(){
       <span className="separator"/>
       <IconBtn label="Fit board (F)" onClick={()=>stage.fit()}><Maximize/></IconBtn>
     </div>
-    <div className="bottomright floating">
-     <IconBtn label={dark?"Light mode":"Dark mode"} onClick={theme}>{dark?<SunMedium/>:<Moon/>}</IconBtn>
-     <IconBtn label="Whiteboard help" onClick={()=>setModal("help")}><CircleHelp/></IconBtn>
-    </div>
+    <ModeDock d={dev} help={()=>setModal("help")}/>
+    {dev.menu&&<LayerMenu d={dev}/>}
    </section>
    {chatVisible&&<div className="chatback" onClick={closeChat}/>}
    <ChatPanel key={current} state={state} room={{...room,ask:async(message,scope,visible,mid)=>{
