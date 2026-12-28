@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react"
-import {bounds,uid,type Item,type Scope,type State} from "./board"
+import {bounds,uid,type Item,type Scope,type State,type BoardChange} from "./board"
 import {snapshot} from "./paint"
 export const call=async<T=State>(data:Record<string,unknown>|Blob):Promise<T>=>{
   const upload=data instanceof Blob
@@ -95,15 +95,7 @@ export function useRoom(working:React.MutableRefObject<boolean>,notify:(s:string
    if(additions.length||changed.length)schedulePreview()
    adopt(s)
  }
- async function navigate(action:"new"|"open",id?:string,name?:string){
-   if(busy.current)return
-   busy.current=true
-   try{
-     await flush()
-     setFailure("")
-     const next=await call({action,id:action==='new'?uid():id||recalled("last"),name})
-     if(!active.current)return
-     await flush()
+ function opened(next:State){
      undoList.current=[];redoList.current=[];generation.current++;dirty.current=false
      remember("last",next.board.id)
      adopt(next);setStatus("Saved")
@@ -117,6 +109,31 @@ export function useRoom(working:React.MutableRefObject<boolean>,notify:(s:string
        }catch{}
      }
      schedulePreview()
+ }
+ async function changeBoard(id:string,change:BoardChange){
+   if(busy.current)throw Error("Please wait for the current save.")
+   busy.current=true
+   try{
+     await flush()
+     const s=current.current!
+     const next=await call({...change,id,current:s.board.id})
+     if(change.action==="delete")remember("edits-"+id,"")
+     if(!active.current)return
+     if(next.board.id!==s.board.id)opened(next)
+     else if(current.current===s&&!working.current)reconcile(next)
+     else dirty.current=true
+   }finally{busy.current=false}
+ }
+ async function navigate(action:"new"|"open",id?:string,name?:string){
+   if(busy.current)return
+   busy.current=true
+   try{
+     await flush()
+     setFailure("")
+     const next=await call({action,id:action==='new'?uid():id||recalled("last"),name})
+     if(!active.current)return
+     await flush()
+     opened(next)
    }catch(e){
      if(!current.current)setFailure((e as Error).message)
      else notify((e as Error).message)
@@ -134,7 +151,12 @@ export function useRoom(working:React.MutableRefObject<boolean>,notify:(s:string
        reconcile(res);dirty.current=false
      }
      setStatus("Saved")
-   }catch{if(!edits.current.size)setStatus("Offline")}
+   }catch(e){
+     if(current.current===s&&!busy.current&&!edits.current.size&&(e as Error).message==="Board unavailable."){
+       notify("This board was deleted on another device.")
+       await navigate("open")
+     }else if(!edits.current.size)setStatus("Offline")
+   }
  }
  async function send(action:string,data:Record<string,unknown>){
    if(busy.current)throw Error("Please wait for the current save.")
@@ -162,5 +184,5 @@ export function useRoom(working:React.MutableRefObject<boolean>,notify:(s:string
    window.addEventListener("focus",resume);document.addEventListener("visibilitychange",resume);window.addEventListener("beforeunload",closing)
    return()=>{active.current=false;clearInterval(tick);clearTimeout(previewTimer.current);window.removeEventListener("focus",resume);document.removeEventListener("visibilitychange",resume);window.removeEventListener("beforeunload",closing)}
  },[])
- return {state,status,failure,canUndo:!!undoList.current.length,canRedo:!!redoList.current.length,history,navigate,ask,send,poll,flush,apply,current}
+ return {state,status,failure,canUndo:!!undoList.current.length,canRedo:!!redoList.current.length,history,navigate,changeBoard,ask,send,poll,flush,apply,current}
 }

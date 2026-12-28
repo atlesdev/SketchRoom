@@ -17,7 +17,7 @@ Use this guide when the user requests a new private installation from this sourc
 ```
 
 4. Use fresh D1 and R2 storage for this installation. Keep the owner checks in `lib/store.ts` and the HTML preview sandbox intact. The app uses Sites authentication. No personal API key is required. Do not substitute a shared identity in production.
-5. Install locked dependencies and build with the Sites workflow. Confirm the Worker entry point, hosting manifest and bundled Drizzle migration are present in the build. For local previews, apply the existing migration once to the local DB as described in README.md. Hosted migrations are applied separately by Sites. Never reset an existing database.
+5. Install locked dependencies and build with the Sites workflow. Confirm the Worker entry point, hosting manifest and both Drizzle migrations are present in the build. For local previews, apply pending migrations in order, once each, to the local DB as described in README.md. Hosted migrations are applied separately by Sites. Never reset an existing database.
 6. If a platform change blocks the build, limit changes to the necessary compatibility fix, rebuild and report the changed files. If a required service is unavailable, explain the affected feature. Do not silently remove it.
 7. Deploy the verified build privately as the new Site owner. Confirm the actual deployment URL and private audience. Confirm that Sites provisioned the associated plugin. Offer the connection for this new copy if needed. Do not connect an unrelated SketchRoom instance.
 
@@ -31,6 +31,12 @@ Use this guide when the user requests a new private installation from this sourc
 
 Return the private URL, plugin connection status, verified checks, skipped checks and any necessary changes. Give the user a first action such as “Draw a button, queue a question, then mention SketchRoom in ChatGPT and say ‘Check my board.’” Do not claim visual parity or a working plugin from a successful build alone.
 
+## Board menu check
+
+In a local test board, change the name and emoji from the board menu. Reload to confirm both persist. Use a disposable board to check deletion and make sure the other boards remain available.
+
 ## Updates
 
 Only when the user explicitly asks to upgrade, identify their existing Site and keep its project ID, audience, storage, plugin and local customizations. Review changes and migrations before applying them. Never overwrite their hosting configuration with the ID-free release manifest.
+
+The board menu adds the nullable `boards.icon` column in `0001_mighty_joystick.sql`. Keep migration `0000` intact. Apply only pending migrations.

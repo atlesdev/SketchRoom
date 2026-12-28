@@ -374,3 +374,83 @@ input,textarea{outline:none;resize:none}
 .paint-wrap.folded .paintpanel>:not(header){display:none}
 @media(max-width:599px),(max-height:610px){.paint-wrap.folded{left:50%;transform:translateX(-50%);top:auto;bottom:76px}}
 .gradient-hint{font-size:13px;color:var(--muted);line-height:1.35}
+
+/* Context actions for the board title and individual rows. */
+.boardtitle,.board-row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:pan-y}
+.boardtitle>*,.board-row>*{pointer-events:none}
+.board-symbol,.emoji-grid button,.emoji-tools>button:last-of-type,.emoji-tones button{
+ font:normal 1.35rem/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif
+}
+.board-symbol{display:grid;place-items:center;flex:none;width:18px;height:20px;font-size:1.06rem}
+.boardtitle .board-symbol{width:28px;height:28px;font-size:1.4rem}
+.board-symbol img,.boardtitle .board-symbol img{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:25%;margin:0}
+.board-overlay{position:fixed;inset:0;z-index:65;isolation:isolate;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.board-popup{
+ --danger:#c43139;position:absolute;overflow:auto;overscroll-behavior:contain;
+ color:var(--fg);background:color-mix(in srgb,var(--card) 91%,transparent);
+ border:1px solid color-mix(in srgb,var(--line) 89%,var(--quiet));border-radius:16px;
+ box-shadow:inset 0 1px 1px #ffffff33,0 10px 35px #11182f1a,0 3px 8px #11182f0f;
+ -webkit-backdrop-filter:blur(20px) saturate(1.55);backdrop-filter:blur(20px) saturate(1.55);
+ font-size:.9rem;outline:none;animation:board-pop .37s cubic-bezier(.18,1.47,.36,1),board-fade .13s ease-out
+}
+.dark .board-popup{--danger:#ff8385;box-shadow:0 12px 36px #0004,inset 0 1px 1px #ffffff0a}
+@keyframes board-pop{from{transform:scale(.88,.91)}to{transform:scale(1)}}
+@keyframes board-fade{from{opacity:0}to{opacity:1}}
+.board-popup button{border-radius:9px;display:flex;align-items:center;justify-content:center}
+.board-popup button:focus-visible{outline-offset:-2px}
+.board-popup button:hover:not(:disabled),.board-popup button:active:not(:disabled){background:var(--hover)}
+.board-popup svg{height:17px;width:17px}
+.board-options{width:184px;padding:5px}
+.board-options button{width:100%;height:35px;padding:0 10px;gap:10px;justify-content:flex-start}
+.board-options .end{color:var(--quiet);width:14px}
+.board-options hr{border:none;height:1px;margin:4px 6px;background:var(--line)}
+.board-options .danger,.board-error{color:var(--danger)}
+.board-options .danger:hover:not(:disabled){background:color-mix(in srgb,var(--danger) 9%,transparent)}
+.board-rename,.board-delete{width:268px;padding:15px}
+.board-delete strong,.board-rename label{font-weight:650;overflow-wrap:anywhere;display:block}
+.board-popup p{color:var(--muted);font-size:.84rem;line-height:1.45;margin:7px 0 0}
+.board-buttons{display:flex;justify-content:flex-end;gap:6px;margin-top:14px}
+.board-buttons button,.icon-upload button{padding:7px 13px;font-weight:600}
+.board-buttons .commit,.icon-upload button{background:var(--strong);color:var(--inverse)}
+.board-buttons .destroy{background:#ce3541;color:white}
+.board-buttons .commit:hover:not(:disabled),.icon-upload button:hover:not(:disabled){background:var(--muted);color:var(--panel)}
+.board-buttons .destroy:hover:not(:disabled){background:#b02232;color:#fff}
+.board-rename input,.emoji-tools label{display:flex;align-items:center;width:100%;min-width:0;background:var(--soft);border-radius:8px;border:1px solid var(--line);height:35px;gap:6px;padding:0 8px}
+.board-rename input{margin-top:10px}
+.board-rename input:focus,.emoji-tools label:focus-within{border-color:#378fe9;box-shadow:0 0 0 1px #378fe9}
+.board-busy{position:absolute;left:calc(50% - 9px);top:calc(50% - 9px)}
+.board-popup [inert]{opacity:.53}
+.board-error{padding:8px;font-size:.84rem}
+.board-icon{width:370px;border-radius:13px;background:var(--card);display:flex;flex-direction:column}
+.board-icon>div:first-child,.emoji-picker{display:flex;flex-direction:column;min-height:0}
+.emoji-picker header,.emoji-picker footer,.emoji-tools,.emoji-tones{display:flex;align-items:center;flex:none}
+.emoji-picker header{border-bottom:1px solid var(--line);gap:17px;padding:0 14px}
+.emoji-picker header button{height:40px;position:relative;font-weight:600;color:var(--muted)}
+.emoji-picker header button:hover:not(:disabled){background:none;color:var(--fg)}
+.emoji-picker header button[aria-pressed=true]{color:var(--fg)}
+.emoji-picker header button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:currentColor}
+.emoji-picker header .end:not(:disabled){opacity:1}
+.emoji-tools{gap:7px;position:relative;padding:10px 8px 8px;color:var(--muted)}
+.emoji-tools input{border:0;min-width:0;flex:1;background:none;color:var(--fg);padding:0}
+.emoji-tools>button,.emoji-tones button{width:34px;height:34px;flex:none}
+.emoji-tools>button:first-of-type{border:1px solid var(--line)}
+.emoji-tones{position:absolute;top:calc(100% - 4px);right:8px;padding:4px;background:var(--panel);box-shadow:0 4px 16px #0002;border:1px solid var(--line);border-radius:11px;z-index:1}
+.emoji-scroll{height:244px;min-height:46px;padding:0 7px 8px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.emoji-scroll h3{margin:10px 3px;font-size:.82rem;font-weight:600;color:var(--muted)}
+.emoji-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(31px,1fr));gap:1px}
+.emoji-grid button{height:33px;border-radius:6px;color:var(--fg)}
+.emoji-grid button[aria-pressed=true],.emoji-tones button[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+.emoji-picker footer{padding:6px 8px;border-top:1px solid var(--line);gap:1px}
+.emoji-picker footer button{color:var(--muted);flex:1;height:32px}
+.emoji-picker footer svg{width:18px;height:18px}
+.emoji-picker footer button[aria-pressed=true]{color:var(--fg);background:var(--hover)}
+.emoji-scroll p,.icon-upload{text-align:center;padding:26px 8px}
+.icon-upload button{gap:8px;margin:auto}
+@media(pointer:coarse),(max-width:600px){
+ .board-options button{height:40px}
+ .board-rename input,.emoji-tools input{font-size:1rem}
+ .emoji-grid{grid-template-columns:repeat(auto-fit,minmax(35px,1fr))}
+ .emoji-grid button,.emoji-picker footer button{height:37px}
+ .boardtitle .board-symbol{width:22px;height:22px;font-size:1.19rem}
+}
+@media(prefers-reduced-motion:reduce){.board-popup{animation:none}}

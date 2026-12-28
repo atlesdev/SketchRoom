@@ -1,9 +1,10 @@
 "use client"
 import {flushSync} from "react-dom"
+import {BoardButton,BoardMenu,type BoardTarget} from "./board-menu"
 import {DrawingTools} from "./drawing-tools"
 import {InlineEditor,letterColor} from "./inline-editor"
 import {useEffect,useRef,useState} from "react"
-import {LockKeyhole,LockKeyholeOpen,PaintBucket,QrCode,MousePointer2,Hand,Pencil,Eraser,ArrowUpRight,Type,StickyNote,ImagePlus,Code2,PanelRightOpen,Scan,CloudCheck,CloudOff,Plus,Minus,Maximize,Redo2,Undo2,Download,Moon,Sun,CircleHelp,Trash2,Copy,PenLine,MoreHorizontal,ChevronDown,Check,X,Link2,MessageCircle,Send,Expand,Upload,FileCode2,Sparkles,FileImage,Image as Picture,Move,SquareDashed,SquarePen,NotebookPen,Clipboard,CopyCheck,FileDown,ExternalLink,Play,RefreshCcw,LoaderCircle,LayoutGrid,FilePlus2,Palette,Grid2x2,Monitor,PenTool,FolderOpen,SunMedium,PanelRightClose} from "lucide-react"
+import {LockKeyhole,LockKeyholeOpen,PaintBucket,QrCode,MousePointer2,Hand,Pencil,Eraser,ArrowUpRight,Type,StickyNote,ImagePlus,Code2,PanelRightOpen,Scan,CloudCheck,CloudOff,Plus,Minus,Maximize,Redo2,Undo2,Download,Moon,Sun,CircleHelp,Trash2,Copy,PenLine,MoreHorizontal,ChevronDown,Check,X,Link2,MessageCircle,Send,Expand,Upload,FileCode2,Sparkles,FileImage,Image as Picture,Move,SquarePen,NotebookPen,Clipboard,CopyCheck,FileDown,ExternalLink,Play,RefreshCcw,LoaderCircle,LayoutGrid,FilePlus2,Palette,Grid2x2,Monitor,PenTool,FolderOpen,SunMedium,PanelRightClose} from "lucide-react"
 import {bounds,clamp,canFill,uid,type Item,type Fill,type Point,type Box} from "@/lib/board"
 import {hit,swatch,assetURL,blue,shade,snapshot} from "@/lib/paint"
 import {useRoom,storeAsset,remember,recalled} from "@/lib/room"
@@ -27,6 +28,7 @@ export default function Page(){
  const room=useRoom(working,notify)
  const {state,status}=room
  const [dark,setDark]=useState(false),[chat,setChat]=useState(true),[menu,setMenu]=useState(""),[modal,setModal]=useState<Modal>(""),[grid,setGrid]=useState(true)
+ const [boardTarget,setBoardTarget]=useState<BoardTarget>()
  const [object,setObject]=useState<Item>(),[unread,setUnread]=useState(false)
  const composer=useRef<HTMLTextAreaElement>(null),file=useRef<HTMLInputElement>(null),lastReply=useRef("")
  const current=state?.board.id||"",items=state?.items||[]
@@ -132,7 +134,7 @@ export default function Page(){
  const one=picked.length===1?picked[0]:undefined
  const lettering=draft||one
  function theme(){remember("theme",dark?"light":"dark");setDark(!dark)}
- function toggleMenu(m:string){setMenu(menu===m?"":m)}
+ function toggleMenu(m:string){if(m==="boards"&&menu!==m)room.poll(true);setMenu(menu===m?"":m)}
  function choose(mode:Tool){stage.useTool(mode);setMenu("")}
  function switchTool(mode:Tool){
    if(tool==="path"&&mode!=="path"&&path.count>=2)path.finish()
@@ -223,7 +225,7 @@ export default function Page(){
    setDark(recalled('theme')==="dark");setGrid(recalled("grid")!=="off")
    setChat(!matchMedia("(max-width:850px)").matches)
  },[])
- useEffect(()=>{setDraft(undefined);setMenu("");if(current){window.history.replaceState(null,"",location.pathname+"#"+current);lastReply.current=state?.messages.filter(m=>m.role==="assistant").at(-1)?.id||"";setUnread(false)}},[current])
+ useEffect(()=>{setBoardTarget(undefined);setDraft(undefined);setMenu("");if(current){window.history.replaceState(null,"",location.pathname+"#"+current);lastReply.current=state?.messages.filter(m=>m.role==="assistant").at(-1)?.id||"";setUnread(false)}},[current])
  useEffect(()=>{
    const m=state?.messages.filter(m=>m.role==="assistant").at(-1)
    if(m&&lastReply.current!==m.id){
@@ -235,6 +237,7 @@ export default function Page(){
  },[state?.messages])
  useEffect(()=>{
    function key(e:KeyboardEvent){
+     if(boardTarget)return
      if(e.key==="Escape"){
        if(menu==="letters"){closePicker();return}
        if(draft){finishText(false);return}
@@ -264,6 +267,7 @@ export default function Page(){
      }
    }
    function paste(e:ClipboardEvent){
+     if(boardTarget)return
      if(modal||e.target instanceof HTMLElement&&e.target.closest("textarea,input"))return
      const blob=e.clipboardData?.files[0];if(blob){e.preventDefault();handleFile(blob)}
    }
@@ -340,7 +344,7 @@ export default function Page(){
     </div>}
     <div className="topbar">
       <div className="boardhead floating" data-menu="">
-        <button aria-label="Boards and settings" className="boardtitle" onClick={()=>toggleMenu("boards")}><img src="/favicon.svg" alt="Sketchroom"/><span>{state.board.name}</span><ChevronDown size={16}/></button>
+        <BoardButton title board={state.board} open={target=>{setMenu("");setBoardTarget(target)}} activate={()=>toggleMenu("boards")}><ChevronDown size={16}/></BoardButton>
         <span className="separator"/>
         <IconBtn label="New board" onClick={newBoard}><Plus/></IconBtn>
         {menu==="boards"&&<div className="popover boards">
@@ -351,7 +355,8 @@ export default function Page(){
           {bg&&<button onClick={()=>lock([bg],!bg.locked)}>{bg.locked?<LockKeyholeOpen/>:<LockKeyhole/>}{bg.locked?"Unlock":"Lock"} canvas fill</button>}
           {!!locked.length&&<button onClick={()=>lock(locked,false)}><LockKeyholeOpen/>Unlock all ({locked.length})</button>}
           <hr/><div className="micro">Your boards</div>
-          <div className="boardlist">{state.boards.map(b=><button key={b.id} onClick={()=>{setMenu("");room.navigate("open",b.id)}}><SquareDashed/><span>{b.name}</span>{b.id===current&&<Check className="end"/>}</button>)}</div>
+          <div className="boardlist">{state.boards.map(b=><BoardButton key={b.id} board={b} open={setBoardTarget}
+            activate={()=>{setMenu("");room.navigate("open",b.id)}}>{b.id===current&&<Check className="end"/>}</BoardButton>)}</div>
           <hr/><button onClick={()=>{setGrid(!grid);remember("grid",grid?"off":"on")}}><Grid2x2/>{grid?"Hide dots":"Show dots"}</button>
           <button onClick={theme}>{dark?<Sun/>:<Moon/>}{dark?"Light mode":"Dark mode"}</button>
           <button onClick={()=>{setMenu("");setModal('help')}}><CircleHelp/>How it works</button>
@@ -430,6 +435,7 @@ export default function Page(){
       {(picked.length?picked:items).filter(i=>i.kind==="html").map(i=><button key={i.id} onClick={()=>{download(new Blob([source(i.html)],{type:"text/html"}),(i.title||"prototype")+".html");closeAll()}}><FileCode2/><span><strong>{i.title}</strong><small>Standalone HTML file</small></span></button>)}
       <button onClick={async()=>{if(await copyText(boardURL(current)))notify("Copied private board link");closeAll()}}><Link2/><span><strong>Copy private link</strong><small>Open this board on another device with your account.</small></span></button>
     </div></Dialog>}
+   {boardTarget&&<BoardMenu target={boardTarget} close={()=>setBoardTarget(undefined)} change={room.changeBoard}/>}
    {message&&<div className="toast" role="status">{message}</div>}
  </main>
 }
