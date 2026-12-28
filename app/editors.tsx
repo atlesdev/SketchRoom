@@ -1,3 +1,5 @@
+import {useFrameMotion,type Navigation} from "./developer/navigation"
+import {motionScript} from "@/lib/developer/frame-motion"
 import {useEffect,useRef,useState} from "react"
 import {Check,Code2,Copy,Download,Eye,Image,Maximize2,Minus,Plus,X} from "lucide-react"
 import {Dialog,IconBtn,copyText,download} from "./shared"
@@ -5,11 +7,13 @@ import {sandboxHTML,source,exampleCode} from "@/lib/player"
 import {assetURL} from "@/lib/paint"
 import {clamp,type Item} from "@/lib/board"
 
-export function HTMLFrame({item,live=true}:{item:Item,live?:boolean}){
-  return <iframe data-still={item.id} inert={!live} title={item.title||"Interactive prototype"} loading="eager" tabIndex={live?0:-1} srcDoc={sandboxHTML(item.html)} referrerPolicy="no-referrer" sandbox="allow-scripts" style={{pointerEvents:live?"auto":"none"}}/>
+export function HTMLFrame({item,live=true,navigation}:{item:Item,live?:boolean,navigation?:Navigation}){
+  const attach=useFrameMotion(navigation)
+  const setup=navigation?"<style>html{touch-action:pan-x pan-y!important}</style><script>"+motionScript(false)+"</script>":""
+  return <iframe onLoad={e=>attach(e.currentTarget)} data-still={item.id} inert={!live} title={item.title||"Interactive prototype"} loading="eager" tabIndex={live?0:-1} srcDoc={sandboxHTML(item.html,setup)} referrerPolicy="no-referrer" sandbox="allow-scripts" style={{pointerEvents:live?"auto":"none"}}/>
 }
 export function Editor({item,save,cancel,notify}:{item:Item,save:(i:Item)=>void,cancel:()=>void,notify:(s:string)=>void}){
-  const [name,setName]=useState(item.title||"HTML prototype"),[w,setW]=useState(String(Math.round(item.w))),[h,setH]=useState(String(Math.round(item.h)))
+  const [name,setName]=useState(item.title||"HTML prototype"),[w,setW]=useState(String(item.w)),[h,setH]=useState(String(item.h))
   const [html,setHtml]=useState(source(item.html)||exampleCode),[preview,setPreview]=useState(false)
   return <Dialog title={item.html?"Edit HTML":"Add HTML"} onClose={cancel} wide>
     <div className="fields"><label>Title<input className="field" value={name} maxLength={80} onChange={e=>setName(e.target.value)}/></label>
@@ -36,7 +40,7 @@ export function Rename({value,submit,cancel}:{value:string,submit:(name:string)=
    <div className="actions"><button type="button" className="secondary" onClick={cancel}>Cancel</button><button className="primary" type="submit" disabled={!name.trim()}>Rename</button></div>
  </form></Dialog>
 }
-export function Expanded({item,edit,close}:{item:Item,edit:()=>void,close:()=>void}){
+export function Expanded({item,edit,close,inspect}:{item:Item,edit:()=>void,close:()=>void,inspect:()=>void}){
  const area=useRef<HTMLDivElement>(null)
  const [z,setZ]=useState(1)
  const [actual,setActual]=useState(false)
@@ -48,7 +52,8 @@ export function Expanded({item,edit,close}:{item:Item,edit:()=>void,close:()=>vo
  const zoom=actual?1:z
  return <div className="expanded" role="dialog" aria-modal="true" aria-label={item.title||'Preview'}>
    <header><b>{item.title||"Preview"}</b><span className="spacer"/>
-    {item.kind==='html'&&!item.locked&&<button className="secondary" onClick={edit}><Code2 size={17}/>Code</button>}
+    {item.kind==="html"&&!item.locked&&<button className="secondary" aria-label="Developer mode" onClick={inspect}><Code2 size={17}/><span className="dev-open-label">Developer</span></button>}
+    {item.kind==="html"&&!item.locked&&<button className="secondary" onClick={edit}>Code</button>}
     {item.kind==='html'&&<IconBtn label={actual?"Fit to window":"Actual size"} onClick={()=>setActual(!actual)}><Maximize2/></IconBtn>}
     <IconBtn label="Close preview" onClick={close}><X/></IconBtn></header>
    <div className="previewarea" ref={area}>{item.kind==="image"?<img src={assetURL(item.asset!)} alt={item.title}/>:<div className="previewbox" style={{width:item.w*zoom,height:item.h*zoom}}><div style={{width:item.w,height:item.h,transform:'scale('+zoom+')',transformOrigin:'top left'}}><HTMLFrame item={item}/></div></div>}</div>
@@ -61,6 +66,7 @@ export function Help({onClose}:{onClose:()=>void}) {
  <h3>2. Queue a question</h3><p>Choose the whole board, selection, or current view in the sidebar. The paper plane saves a snapshot and your question.</p>
  <h3>3. Say “check my board” in ChatGPT</h3><p>Mention the Sketchroom plugin in the main chat. Install or connect it under Plugins → Personal → Created by you if prompted. This page can’t start a chat turn on its own.</p>
  <p>Ask for feedback, an image, or a working HTML mockup. Replies appear here and new designs go beside the original. Your other ChatGPT messages stay in ChatGPT.</p>
+ <h3>Edit an HTML design</h3><p>Choose the code icon in the bottom-right switch or press D. Choose a preview, select a layer, then use Style or Layout. Double-click text to write directly. Preview tests the result. Apply saves one change to the board. The scribble returns to Sketch and keeps your unfinished draft in this tab.</p>
  <h3>Lock and annotate</h3><p>Select one or more items and tap the lock. For a live HTML preview, hover over it and use the lock below it. In Select mode, tap the lock badge to unlock, or choose Unlock all in the board menu. Use Board or Current view to include the preview beneath your marks in a question.</p>
  <h3>Switch drawing tools</h3><p>Hold the pencil, slide to the pen, highlighter or bucket, then lift to choose. Tap the active tool to adjust its settings. Highlighter strokes leave the objects underneath untouched.</p>
  <h3>Shapes and paths</h3><p>Tap Shapes or hold and slide to a tool. Drag to size a shape. Hold Shift to snap a line or arrow to 45° steps.</p>
