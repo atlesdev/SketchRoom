@@ -97,6 +97,20 @@
 .dev-bar .ib svg,.dev-zoom .ib svg{width:17px;height:17px}
 .dev-brand{position:relative}
 .dev-options-menu{left:0;top:calc(100% + 8px)}
+/* The canvas stacks below Layers. Leave a gutter beside the visible rail. */
+@media(min-width:400px){
+ .dev-canvas:has(+ .expanded-rail:not(.folded-rail,.preview-rail)) .dev-options-menu{
+  left:calc(var(--edge) + var(--tray) + 10px - var(--dev-gap))
+ }
+}
+/* On narrow phones keep the menu under its button and reserve room below it. */
+@media(width < 400px){
+ .dev-canvas:has(.dev-options-menu) + .expanded-rail:not(.folded-rail,.preview-rail){
+  --rail-margin:calc((100% - var(--rail-h)) / 2);
+  top:max(var(--rail-margin),calc(196px + env(safe-area-inset-top)));
+  bottom:var(--rail-margin);height:auto;transform:none
+ }
+}
 .dev-wordmark:hover{color:var(--accent)}
 .dev-wordmark{height:32px;font-weight:600;font-size:.915rem;letter-spacing:-.45px;display:flex;gap:7px;align-items:center;padding:0 12px 0 4px;border-right:1px solid var(--line);margin-right:4px}
 .dev-wordmark span{color:var(--accent);font-size:.72rem;font-weight:600;background:var(--tint);border-radius:6px;padding:3px 6px;letter-spacing:0}
